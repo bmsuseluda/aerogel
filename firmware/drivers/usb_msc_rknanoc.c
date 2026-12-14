@@ -577,6 +577,12 @@ static void gpio_out(unsigned port, unsigned pin, int on)
     static const uint32_t base[3] = { 0x40160000u, 0x40170000u, 0x50030000u };
     volatile uint32_t *g = (volatile uint32_t *)base[port];
 
+#ifdef BOARD_AP30
+    /* Callers drive Echo Mini audio pins (amp GPIO1.4, mute GPIO2.0,
+     * GPIO2.2); on the AP30 GPIO2.0 is the volume wheel. Ignore. */
+    (void)g; (void)on;
+    return;
+#endif
     RK_GRF[port * 8u + (pin >> 3)] = 0x30000u << ((pin & 7u) * 2u);   /* GPIO */
     if (on)
         g[0] |= 1u << pin;

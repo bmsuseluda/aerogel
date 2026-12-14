@@ -64,6 +64,17 @@ void PowerOn_Reset(void)
     /* No .data copy here: the ROM already copied it (scatter row 1). Our
      * row 0 ends where the .data LMA begins, so that LMA is never loaded
      * (verdict #23: copying from it clobbered every initialized global). */
+#ifdef BOARD_AP30
+    {
+        /* AP30: the ROM only guarantees the first two words of .data (the
+         * entry vectors); copy the whole .data image from its LMA. */
+        extern uint32_t _data_load_start;
+        const uint32_t *s = &_data_load_start;
+        uint32_t *d = &_data_start;
+        while (d < &_data_end)
+            *d++ = *s++;
+    }
+#endif
     uint32_t *p = &_bss_start;
     while (p < &_bss_end)
         *p++ = 0;

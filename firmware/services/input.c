@@ -24,6 +24,21 @@ typedef struct {
     int adc_max;
 } adc_band_t;
 
+#ifdef BOARD_AP30
+/* Hidizs AP30 ladder (10-bit, channel 1), measured: Right 0, Up 120,
+ * Left 241, Down 365, Select 488, Start 610, B 733, A 855, idle >= 950.
+ * Bands split halfway between neighbours. */
+static const adc_band_t s_adc_bands[] = {
+    { KEY_SELECT,   0,   59 },   /* D-pad right */
+    { KEY_UP,      60,  180 },   /* D-pad up    */
+    { KEY_BACK,   181,  302 },   /* D-pad left  */
+    { KEY_DOWN,   303,  425 },   /* D-pad down  */
+    { KEY_MENU,   426,  548 },   /* Select      */
+    { KEY_MENU,   549,  670 },   /* Start       */
+    { KEY_BACK,   671,  793 },   /* B           */
+    { KEY_SELECT, 794,  901 },   /* A           */
+};
+#else
 static const adc_band_t s_adc_bands[] = {
     { KEY_DOWN,     0,   69 },   /* vol- */
     { KEY_UP,      70,  183 },   /* vol+ */
@@ -31,6 +46,7 @@ static const adc_band_t s_adc_bands[] = {
     { KEY_MENU,   320,  409 },   /* menu */
     { KEY_BACK,   450,  549 },   /* back */
 };
+#endif
 
 #define ADC_IDLE 1023   /* documented idle reading: no key pressed */
 
@@ -71,6 +87,12 @@ static int s_scan_min = ADC_IDLE;    /* lowest ADC seen since idle — the
                                       * the Menu/Back bands; classifying
                                       * by the settled minimum makes those
                                       * sweeps unregistrable.            */
+#ifdef BOARD_AP30
+/* AP30: Up/Down are D-pad keys on a clean ladder, not the Echo Mini's
+ * noisy vol+- pair; same debounce as every other key. */
+#undef INPUT_DEBOUNCE_SCANS_VOL
+#define INPUT_DEBOUNCE_SCANS_VOL INPUT_DEBOUNCE_SCANS
+#endif
 static int s_debounce_vol = INPUT_DEBOUNCE_SCANS_VOL;
 
 /* Min updates require a real drop (>= this many counts): ADC noise on a

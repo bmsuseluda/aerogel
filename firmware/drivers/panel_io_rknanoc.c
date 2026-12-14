@@ -47,6 +47,23 @@
 #include "panel_io.h"
 #include "rknano_i2s.h"     /* cru_gate / cru_rst / grf_iomux */
 
+#ifdef BOARD_AP30
+/*
+ * Hidizs AP30 panel transport: the SoC LCD controller (VOP, 0x60070000),
+ * 8-bit 8080 bus on GPIO0.15..25 function 1, panel reset GPIO2.15.
+ * Command bytes go to +0x28, parameter bytes and pixels to +0x2C. CTRL
+ * 0x800 = command/parameter (byte) mode; CTRL 2 = pixel mode, where one
+ * 16-bit write is one RGB565 pixel. Values from the stock firmware's
+ * panel driver (ap30/docs/HARDWARE.md), proven on the device by ap30/hello.
+ */
+#define VOP_CTRL (*(volatile uint32_t *)0x60070000u)
+#define VOP_TIME (*(volatile uint32_t *)0x60070008u)
+#define VOP_CMD  (*(volatile uint32_t *)0x60070028u)
+#define VOP_DATA (*(volatile uint32_t *)0x6007002Cu)
+#define AP30_HCLK_LCDC_GATE 127
+#define AP30_LCDC_SRST      13
+#endif
+
 /* GPIO port register block (see file header). */
 typedef struct {
     volatile uint32_t dr;          /* +0x00 SWPORTA_DR  (output data)   */
@@ -434,6 +451,75 @@ void board_power_off(void)
     for (;;) { }
 }
 
+#ifdef BOARD_AP30
+static int s_pixmode;          /* VOP is in pixel (RAMWR stream) mode */
+
+static void gpio_pin_out(gpio_regs_t *g, unsigned pin, int high)
+{
+    if (high)
+        g->dr |= 1u << pin;
+    else
+        g->dr &= ~(1u << pin);
+    g->ddr |= 1u << pin;
+}
+
+void panel_io_init(void)
+{
+    cru_gate(AP30_HCLK_LCDC_GATE, 1);
+    cru_rst(AP30_LCDC_SRST, 0);
+
+    /* GPIO0.12: stock drives it low as a GPIO before the panel comes up. */
+    iomux_gpio(0, 12);
+    gpio_pin_out(GPIO0, 12, 0);
+    for (unsigned pin = 15; pin <= 25; pin++)     /* CSN, D0..D7, WRN, RS */
+        grf_iomux(0, (int)pin, 1);
+    /* MCU bus timing csrw<<12 | rwpw<<5 | rwcs. Stock (0x030545C0) derives
+     * it from the bus clock: x = hz / 8 MHz, rwcs = csrw = x/16 (min 1),
+     * rwpw = x/12 (min 1) -> 1/2/1 at 200 MHz. We use 2/4/2: about 2x the
+     * stock margin. (15/63/31, the slowest, made a full flush ~20x slower
+     * and starved the key scan, so short presses were missed.) */
+    VOP_TIME = (2u << 12) | (4u << 5) | 2u;
+
+    /* Reset pulse, stock timing: high 10 ms, low 100 ms, high 10 ms. */
+    iomux_gpio(2, 15);
+    gpio_pin_out(GPIO2, 15, 1);
+    panel_io_delay_ms(10);
+    gpio_pin_out(GPIO2, 15, 0);
+    panel_io_delay_ms(100);
+    gpio_pin_out(GPIO2, 15, 1);
+    panel_io_delay_ms(10);
+
+    VOP_CTRL = 0x800;
+    s_pixmode = 0;
+}
+
+void panel_io_send_cmd(uint8_t cmd)
+{
+    VOP_CTRL = 0x800;
+    VOP_CMD = cmd;
+    s_pixmode = (cmd == 0x2C);
+    if (s_pixmode)
+        VOP_CTRL = 2;
+}
+
+void panel_io_send_data(uint8_t data)
+{
+    if (s_pixmode) {
+        VOP_CTRL = 0x800;
+        s_pixmode = 0;
+    }
+    VOP_DATA = data;
+}
+
+void panel_io_send_pixel(uint16_t rgb565)
+{
+    if (!s_pixmode) {
+        VOP_CTRL = 2;
+        s_pixmode = 1;
+    }
+    VOP_DATA = rgb565;
+}
+#else /* Echo Mini: GPIO bit-banged bus */
 void panel_io_init(void)
 {
     /* Mux every panel pin to GPIO first, as the reference does (0x03051ce8:
@@ -497,6 +583,7 @@ void panel_io_send_pixel(uint16_t rgb565)
     bus_write((uint8_t)(rgb565 >> 8), PIN_DC);
     bus_write((uint8_t)(rgb565 & 0xFFu), PIN_DC);
 }
+#endif /* BOARD_AP30 */
 
 void panel_io_delay_ms(uint16_t ms)
 {

@@ -136,6 +136,12 @@ void dac_gpio_out(int port, int pin, int level)
     dac_gpio_t *g = (port == 1) ? DAC_GPIO1 : DAC_GPIO2;
     uint32_t bit = 1u << (unsigned)(pin & 31);
 
+#ifdef BOARD_AP30
+    /* Every caller is Echo Mini DAC/Bluetooth wiring; on the AP30 these
+     * pins mean something else (GPIO2.0 = volume wheel). Ignore. */
+    (void)g; (void)bit; (void)level;
+    return;
+#endif
     if (bt_audio_pin_override != 0)
         level = bt_audio_pin_override(port, pin, level);
     grf_iomux(port, pin, 0);

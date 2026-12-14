@@ -125,6 +125,9 @@ static void uart_open(void)
 
 void bt_hw_power_on(void)
 {
+#ifdef BOARD_AP30
+    return;                            /* no Echo Bluetooth module on the AP30 */
+#endif
     if (s_powered)
         return;
     pins_low();
@@ -136,6 +139,9 @@ void bt_hw_power_on(void)
 
 void bt_hw_power_off(void)
 {
+#ifdef BOARD_AP30
+    return;
+#endif
     if (s_routed)
         bt_hw_route(0);
     pins_low();
@@ -199,6 +205,10 @@ static void stock_housekeeping(void)
 
 void bt_hw_route(int to_module)
 {
+#ifdef BOARD_AP30
+    (void)to_module;
+    return;                            /* no Echo Bluetooth module on the AP30 */
+#endif
     to_module = to_module ? 1 : 0;
     if (to_module == s_routed)
         return;                        /* called every service pass */

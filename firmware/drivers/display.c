@@ -147,8 +147,8 @@ void display_flush_rect(int x0, int y0, int x1, int y1)
 
     /* CASET: the inclusive column range (full width for a row flush). */
     panel_io_send_cmd(DCS_CASET);
-    send_u16((uint16_t)x0);
-    send_u16((uint16_t)x1);
+    send_u16((uint16_t)(x0 + PANEL_COL_OFFSET));
+    send_u16((uint16_t)(x1 + PANEL_COL_OFFSET));
 
     /* RASET: the inclusive row range y0..y1, mapped to physical panel
      * rows by PANEL_ROW_OFFSET (extracted contract: the reference's

@@ -148,6 +148,15 @@ static int ao_configure_rate(uint32_t rate_hz)
     const dac_rate_t *rt = 0;
     int i, cand;
 
+#ifdef BOARD_AP30
+    /* AP30: one CS43198 + RT6863, not the Echo Mini's two CS43131s. This
+     * sequence drives Echo pins (GPIO1.4, 2.0, 2.2, 2.14, the I2C0 mux on
+     * 2.16/2.17) that are wired differently on the AP30 (2.0 is the volume
+     * wheel). No audio until the AP30 DAC driver lands (port stage 3). */
+    (void)rt; (void)i; (void)cand; (void)rate_hz;
+    return DAC_ERR_NOCHIP;
+#endif
+
     /* Ref order (FUN_03056550): power/reset GPIOs FIRST, then gates,
      * then the I2C0 soft reset, and only then touch I2C0. */
     s_step = DAC_STEP_POWER;
@@ -397,6 +406,11 @@ void audio_output_clear_played(void)
 
 void audio_output_power_off(void)
 {
+#ifdef BOARD_AP30
+    s_dac_ready = 0;
+    s_fmt_valid = 0;
+    return;                         /* see ao_configure_rate */
+#endif
     dac_output_off();
     s_dac_ready = 0;
     s_fmt_valid = 0;

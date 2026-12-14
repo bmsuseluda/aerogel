@@ -302,6 +302,12 @@ static int raw_write(uint32_t lba, uint32_t count, const void *buf)
 {
     int ret, r;
 
+#ifdef BOARD_AP30
+    /* AP30 internal flash layout is not mapped yet (stock fw1/fw2 live
+     * there; ap30/docs/HARDWARE.md). Read-only until it is. */
+    (void)lba; (void)count; (void)buf; (void)ret; (void)r;
+    return -40;
+#endif
     select_mmc(0);
     clk_gate(0x6C, 1);
     if (count == 1u) {

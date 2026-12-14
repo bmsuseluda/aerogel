@@ -24,6 +24,18 @@
 
 #include <stdint.h>
 
+#ifdef BOARD_AP30
+/*
+ * Hidizs AP30: JADARD JD9853 240x320 panel in landscape (MADCTL 0xA0),
+ * 296 x 240 visible; logical column x is panel column x + 24, rows map
+ * 1:1 (ap30/docs/HARDWARE.md, confirmed on the device 2026-12-14).
+ */
+#define DISPLAY_W 296
+#define DISPLAY_H 240
+#define PANEL_ROW_OFFSET 0
+#define PANEL_COL_OFFSET 24
+#define DISPLAY_ROW_BYTES (DISPLAY_W * 2)
+#else
 /* Screen width in pixels (hardware contract: 320 px, x range 0..0x13F). */
 #define DISPLAY_W 320
 
@@ -53,6 +65,8 @@
  * ("640 bytes/row framebuffer layout"). Changing DISPLAY_W changes this;
  * do not change it independently. */
 #define DISPLAY_ROW_BYTES (DISPLAY_W * 2)
+#define PANEL_COL_OFFSET 0
+#endif /* BOARD_AP30 */
 
 /*
  * Bring up the panel transport and the panel itself (panel power-on init),

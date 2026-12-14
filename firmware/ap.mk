@@ -43,6 +43,15 @@
 
 AP_LDSCRIPT := firmware/firmware_ap.ld
 
+# Target board: echomini (default, upstream) or ap30 (Hidizs AP30 port,
+# see ap30/docs/HARDWARE.md in the parent project). BOARD=ap30 defines
+# BOARD_AP30 and links firmware_ap30.ld (code ceiling 0x03081000).
+BOARD ?= echomini
+ifeq ($(BOARD),ap30)
+AP_LDSCRIPT := firmware/firmware_ap30.ld
+BOARD_CFLAGS := -DBOARD_AP30
+endif
+
 # Debug-only actions in the root System menu (DAC test, USB CDC console).
 # Off by default: they cost ~3 KB of code and the AP code span must stay below
 # LOADER_CODE_BASE 0x03088000 (DFIU 51cc212d). Build with
@@ -112,7 +121,7 @@ AP_DRIVER_SRCS := \
   firmware/drivers/panel_io_rknanoc.c \
   firmware/drivers/emmc_rknanoc.c \
   firmware/drivers/usb_msc_rknanoc.c \
-  firmware/drivers/usb_dac_rknanoc.c \
+  $(if $(filter ap30,$(BOARD)),,firmware/drivers/usb_dac_rknanoc.c) \
   $(if $(filter 1,$(AP_DEBUG_TOOLS)),firmware/drivers/usb_cdc_rknanoc.c) \
   firmware/drivers/cs43131.c \
   firmware/drivers/core_b.c \
@@ -141,13 +150,13 @@ AP_SERVICE_SRCS := \
   firmware/services/output_mem.c \
   firmware/services/crash_record.c \
   firmware/services/eq_profile.c \
-  firmware/services/bt_proto.c \
+  $(if $(filter ap30,$(BOARD)),firmware/services/bt_none.c,firmware/services/bt_proto.c) \
   firmware/services/file_io.c \
   firmware/services/jack_sense.c \
-  firmware/services/usb_dac_sink.c \
+  $(if $(filter ap30,$(BOARD)),,firmware/services/usb_dac_sink.c) \
   firmware/services/library_extras.c \
-  firmware/services/bt_store.c \
-  firmware/services/bt_link.c \
+  $(if $(filter ap30,$(BOARD)),,firmware/services/bt_store.c) \
+  $(if $(filter ap30,$(BOARD)),,firmware/services/bt_link.c) \
   firmware/services/power_save.c \
   firmware/services/log.c \
   firmware/services/input.c \
@@ -157,7 +166,7 @@ AP_SERVICE_SRCS := \
   firmware/services/media_scan.c \
   firmware/services/media_query.c \
   firmware/services/art_pack.c \
-  firmware/services/fw_update.c \
+  $(if $(filter ap30,$(BOARD)),firmware/services/ap30_stubs.c,firmware/services/fw_update.c) \
   firmware/services/fs_target.c \
   firmware/services/rechord_files.c
 

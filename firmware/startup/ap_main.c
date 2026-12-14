@@ -43,6 +43,13 @@ uint32_t Main(void)
     int overlay_rc;
 #endif
 
+#ifdef BOARD_AP30
+    /* AP30 power hold: GPIO2.6 high (stock board init 0x030538D6), or the
+     * player switches off when the power key is released. */
+    *(volatile uint32_t *)(0x50010000u + 2u * 0x20u + 0u) = 0x30000u << 12;  /* GPIO2.6 -> GPIO */
+    *(volatile uint32_t *)0x50030000u |= 1u << 6;
+    *(volatile uint32_t *)0x50030004u |= 1u << 6;
+#endif
     /* The stock/reference boot raises the AP from the 24 MHz oscillator to
      * the APLL at 200 MHz here (pclk 50 MHz). Everything below — and the
      * busy-wait delays in the drivers — is calibrated for that clock. */

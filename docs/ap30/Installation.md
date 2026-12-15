@@ -13,33 +13,37 @@ This takes about 10 minutes the first time and 2 minutes after that.
 |---|---|
 | PC | Windows 10 or 11, 64-bit. For Linux or macOS, see [Building → manual install](Building.md#manual-install-linux--macos--advanced) |
 | Cable | A USB-C **data** cable. Charge-only cables do not work |
-| Player | A Hidizs AP30 running stock firmware **v1.7.8**, or any Aerogel build |
-| Stock file | `HIFIYF18.IMG`, the official AP30 v1.7.8 update file from Hidizs |
+| Player | A Hidizs AP30 running stock firmware **v1.7.8** or **v1.8.3**, or any Aerogel build |
+| Stock file | The official Hidizs update file for that version: `HIFIYF18.IMG` (v1.7.8) or `HIFIYF23.IMG` (v1.8.3) |
 | SD card | microSD formatted FAT32 or exFAT, see [SD card](SD-Card.md) |
 | Driver | WinUSB for the recovery device, installed once with [Zadig](https://zadig.akeo.ie) |
 
-### Why the installer needs `HIFIYF18.IMG`
+### Why the installer needs the stock file
 
 Aerogel replaces the main program of the stock firmware but keeps the
 container around it (header, boot data, resources). That container is Hidizs
 code, which this project cannot redistribute. So the release ships only the
 Aerogel part (`aerogel_ap30.bin`), and the installer combines it with your
 own copy of the stock file on your PC. The installer checks the file's
-SHA-256 and accepts only v1.7.8:
+SHA-256 and accepts only these two versions:
 
 ```text
-c7601873cb3be8d1320225c69669e504576f7bcb1126595a9040492338e79840  HIFIYF18.IMG
+c7601873cb3be8d1320225c69669e504576f7bcb1126595a9040492338e79840  HIFIYF18.IMG  (v1.7.8)
+79d186f5f2fe60e46a3ff3a54f91221675fdfe2802654f7fab8d046f12aaba55  HIFIYF23.IMG  (v1.8.3)
 ```
 
-If your player runs a different stock version, update it to v1.7.8 with the
-official Hidizs method first.
+Use the file for the version your player runs now. If you have both, put
+both in the folder: the installer reads the player and picks the matching
+one. If your player runs another stock version, update it to v1.8.3 with the
+official Hidizs method first. Going back to stock later restores the same
+version you installed over.
 
 ## Step 1: Download
 
 1. Download `aerogel-ap30-<version>.zip` from the
    [Releases page](https://github.com/mime-r/aerogel/releases) and **extract all of it** (right-click →
    *Extract All…*). Do not run the installer from inside the zip.
-2. Put `HIFIYF18.IMG` into the extracted folder. The installer also looks in
+2. Put `HIFIYF18.IMG` (v1.7.8) or `HIFIYF23.IMG` (v1.8.3) into the extracted folder. The installer also looks in
    *Downloads* and on the *Desktop*, and opens a file picker if it still
    can't find the file.
 
@@ -100,7 +104,7 @@ The installer then:
 1. Reads the player's whole firmware area (28 MB) and saves it as
    `backups\ap30-fw1-<state>-<date>.bin`. **Keep this file.**
 2. Checks what the player holds:
-   - **stock v1.7.8**, or **an Aerogel build**: OK, the installer continues;
+   - **stock v1.7.8 or v1.8.3** (matching the file), or **an Aerogel build**: OK, the installer continues;
    - anything else: it stops and writes nothing.
 3. Asks *"Install Aerogel now?"*. Type `y`.
 4. Writes 781 sectors (about 400 KB) and reads them back to verify. The
@@ -145,8 +149,8 @@ library index, playlists, saves and your music on the card stay as they are.
 ## Command-line use
 
 ```powershell
-.\Install-Aerogel.ps1 -Action Install  [-Stock D:\fw\HIFIYF18.IMG] [-Bin .\aerogel_ap30.bin] [-Yes]
-.\Install-Aerogel.ps1 -Action Restore            # back to stock v1.7.8
+.\Install-Aerogel.ps1 -Action Install  [-Stock D:\fw\HIFIYF23.IMG] [-Bin .\aerogel_ap30.bin] [-Yes]
+.\Install-Aerogel.ps1 -Action Restore            # back to the stock version you installed over
 .\Install-Aerogel.ps1 -Action Check              # what is installed?
 .\Install-Aerogel.ps1 -Action Backup             # backup only
 .\Install-Aerogel.ps1 -Action SdCard -SdDrive E:

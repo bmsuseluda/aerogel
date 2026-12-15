@@ -9,7 +9,8 @@ EXPERIMENTAL. Use at your own risk. Not made or supported by Hidizs.
 
 QUICK START (Windows 10/11)
 ---------------------------
-1. Get the official AP30 firmware v1.7.8 file "HIFIYF18.IMG" from Hidizs.
+1. Get the official AP30 firmware file for the version your player runs:
+   v1.7.8 "HIFIYF18.IMG" or v1.8.3 "HIFIYF23.IMG", from Hidizs.
    Put it in this folder (or in Downloads).
 2. Double-click Install-Aerogel.cmd and choose
       1. Install or update Aerogel
@@ -41,7 +42,8 @@ again.
 GOING BACK TO STOCK
 -------------------
 Run the installer and choose
-   2. Restore stock firmware (v1.7.8)
+   2. Restore stock firmware
+(it puts back the stock version Aerogel was installed over, v1.7.8 or v1.8.3)
 Every run saves a backup of the player's firmware in the "backups" folder.
 Keep those files.
 

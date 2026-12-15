@@ -1,5 +1,17 @@
 # Aerogel changelog
 
+## v1.1.0, 2026-12-15
+
+- **Supports AP30 stock firmware v1.8.3.** The installer now accepts
+  `HIFIYF23.IMG` (v1.8.3) as well as `HIFIYF18.IMG` (v1.7.8). It reads the
+  player, picks the file that matches it, and installs over that version.
+  Players updated to v1.8.3 no longer need to go back to v1.7.8 first.
+- **Restore stock firmware** puts back the version Aerogel was installed
+  over (v1.7.8 or v1.8.3). The full rewrite asks which version when it finds
+  both files.
+- The firmware and SD card files are the same as v1.0.0. A player already
+  on Aerogel v1.0.0 has nothing new to install.
+
 ## v1.0.0 (stable), 2026-12-15
 
 First stable release. Update with the installer: **1. Install or update

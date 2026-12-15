@@ -2,12 +2,13 @@
 
 ## Installer
 
-### "Could not find HIFIYF18.IMG" / "not the AP30 v1.7.8 firmware"
+### "Could not find the official AP30 firmware file" / "not a supported AP30 firmware file"
 
-The installer needs the official v1.7.8 file, unmodified. Other versions
-(for example `HIFIYF15.IMG` or `HIFIYF26.IMG`) are refused, because Aerogel is
-built against the v1.7.8 layout. Download v1.7.8 again from Hidizs. Its
-SHA-256 is listed in [Installation](Installation.md).
+The installer needs the official v1.7.8 (`HIFIYF18.IMG`) or v1.8.3
+(`HIFIYF23.IMG`) file, unmodified. Other versions (for example
+`HIFIYF15.IMG`) are refused, because Aerogel is checked against these two
+layouts only. Download the file again from Hidizs. The SHA-256 values are
+listed in [Installation](Installation.md).
 
 ### Windows says the script is not digitally signed / blocked
 
@@ -41,16 +42,19 @@ Pick the entry with USB ID **2207 262D** and nothing else.
 Unplug the player, hold Power for 15 s, enter maskrom mode again and re-run.
 A different USB port (a rear port on a desktop) often helps.
 
-### "the player's firmware is not stock v1.7.8 and not Aerogel"
+### "the player's firmware is not a stock version this installer knows"
 
-Your player runs another stock version, or something else. Nothing was
-written, but a backup was saved. Choose one:
+Your player runs another stock version, the file next to the installer is
+for a different version than the player (for example `HIFIYF18.IMG` on a
+v1.8.3 player), or it holds something else. Nothing was written, but a
+backup was saved. Choose one:
 
-- update the player to stock v1.7.8 with the official Hidizs method, then
+- put the file for the player's version (`HIFIYF18.IMG` for v1.7.8,
+  `HIFIYF23.IMG` for v1.8.3) next to the installer and run it again;
+- update the player to stock v1.8.3 with the official Hidizs method, then
   install; or
-
 - use menu option **6. Restore stock firmware (full rewrite)**, which writes
-  the complete v1.7.8 firmware slot, then install.
+  a complete stock firmware slot, then install.
 
 ### "The read-back does not match"
 

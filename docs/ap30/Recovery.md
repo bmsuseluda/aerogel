@@ -13,12 +13,14 @@ about 400 KB). The stock firmware's second slot stays untouched.
 ## Back to stock (normal case)
 
 1. Run `Install-Aerogel.cmd`.
-2. Choose **2. Restore stock firmware (v1.7.8)**.
+2. Choose **2. Restore stock firmware**. It puts back the stock version
+   Aerogel was installed over (v1.7.8 or v1.8.3), so that version's file
+   (`HIFIYF18.IMG` or `HIFIYF23.IMG`) must be in the folder.
 3. Put the player into maskrom mode: USB plugged in and the player on, hold
    D-pad Right + Power. When it switches off (about 5 s), release Power
    only, and keep holding Right until the PC plays its "device connected" sound.
 4. Confirm. The installer backs up the current state, writes the stock
-   sectors from your `HIFIYF18.IMG` and verifies them.
+   sectors from your stock file and verifies them.
 5. Unplug, hold Power 10 to 15 s, then press Power. The stock Hidizs firmware boots.
 
 Your SD card is not changed. Aerogel's `/.rechord` folder stays on it and
@@ -28,8 +30,9 @@ can be deleted.
 
 If the player holds something the installer does not recognise, for example
 after an interrupted third-party flash, use **6. Restore stock firmware
-(full rewrite)**. It writes the complete v1.7.8 firmware slot 1 (57344
-sectors, 28 MB), after you type `YES`. A backup of the current contents is
+(full rewrite)**. It writes the complete firmware slot 1 (57344
+sectors, 28 MB) of the stock file you pick (v1.7.8 or v1.8.3), after you
+type `YES`. A backup of the current contents is
 saved first.
 
 ## Restoring a backup

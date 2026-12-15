@@ -8,6 +8,8 @@ Built from source on [ReChord](https://github.com/brnomt/ReChord) (the
 from-source firmware for the FiiO/Snowsky Echo Mini, which uses the same
 Rockchip RKnanoD chip). `GPL-3.0`
 
+**Installs on AP30s running stock firmware v1.7.8 or v1.8.3.**
+
 [Install](docs/ap30/Installation.md) · [SD card](docs/ap30/SD-Card.md) · [Formats](docs/ap30/Formats.md) · [Troubleshooting](docs/ap30/Troubleshooting.md) · [Recovery](docs/ap30/Recovery.md) · [Building](docs/ap30/Building.md)
 
 </div>
@@ -88,7 +90,8 @@ Rockchip RKnanoD chip). `GPL-3.0`
 You need:
 
 - a Windows 10/11 PC and a USB data cable;
-- the official AP30 firmware **v1.7.8** file `HIFIYF18.IMG`, downloaded from
+- the official AP30 firmware file for the version your player runs:
+  **v1.7.8** (`HIFIYF18.IMG`) or **v1.8.3** (`HIFIYF23.IMG`), downloaded from
   Hidizs. Aerogel ships no Hidizs code, so the installer builds the image on
   your PC from your own copy of this file;
 - a microSD card formatted FAT32 or exFAT (see [SD card](docs/ap30/SD-Card.md)).
@@ -97,7 +100,8 @@ Then:
 
 1. Download `aerogel-ap30-<version>.zip` from
    [Releases](https://github.com/mime-r/aerogel/releases) and extract the **whole** zip.
-2. Put `HIFIYF18.IMG` in the same folder, or in Downloads.
+2. Put `HIFIYF18.IMG` (v1.7.8) or `HIFIYF23.IMG` (v1.8.3) in the same
+   folder, or in Downloads.
 3. Double-click **`Install-Aerogel.cmd`** and choose **1. Install or update Aerogel**.
 4. Follow the prompts. The installer explains how to put the player into
    recovery mode and walks you through the one-time Zadig driver setup.

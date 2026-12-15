@@ -8,14 +8,15 @@
 
   Aerogel is distributed WITHOUT any Hidizs code. The installer builds the
   flash image on your PC from YOUR copy of the official firmware file
-  HIFIYF18.IMG (AP30 firmware v1.7.8) plus aerogel_ap30.bin.
+  HIFIYF18.IMG (AP30 firmware v1.7.8) or HIFIYF23.IMG (v1.8.3) plus
+  aerogel_ap30.bin. Use the file for the version the player runs.
 
   Safety rules this script follows:
     * It only talks to a player in maskrom mode (USB ID 2207:262D).
     * Before any write it reads the whole firmware area back and saves it in
       .\backups\ (about 28 MB).
-    * It only writes when the player holds stock v1.7.8 or an earlier
-      Aerogel. Anything else is refused.
+    * It only writes when the player holds stock v1.7.8 / v1.8.3 (matching
+      the file given) or an earlier Aerogel. Anything else is refused.
     * It writes 781 sectors of firmware slot 1 (LBA 1..0x30D) and reads them
       back to confirm. The second firmware slot, the music area and the SD
       card are never touched.
@@ -42,8 +43,15 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
-# ---- constants (stock AP30 firmware v1.7.8, HIFIYF18.IMG) ------------------
-$STOCK_SHA   = 'C7601873CB3BE8D1320225C69669E504576F7BCB1126595A9040492338E79840'
+# ---- constants -----------------------------------------------------------------
+# Stock AP30 firmware files Aerogel can be installed over. Both share the layout
+# below (module 0 at the same file offset, load address and stack); the data
+# section offset is read from the file.
+$KNOWN = @(
+    @{ Ver = '1.7.8'; Name = 'HIFIYF18'; Sha = 'C7601873CB3BE8D1320225C69669E504576F7BCB1126595A9040492338E79840' },
+    @{ Ver = '1.8.3'; Name = 'HIFIYF23'; Sha = '79D186F5F2FE60E46A3FF3A54F91221675FDFE2802654F7FAB8D046F12AABA55' }
+)
+$FILES_TEXT  = 'HIFIYF18.IMG (v1.7.8) or HIFIYF23.IMG (v1.8.3)'
 $FW1_SECTORS = 57344          # firmware slot 1 = IMG bytes 0 .. 57344*512
 $RUN_BASE    = 0x03050000     # module 0 run address
 $STACK_TOP   = 0x03004000     # first word of every Aerogel build
@@ -83,48 +91,89 @@ function U32([byte[]]$b, [int]$o) { [BitConverter]::ToUInt32($b, $o) }
 function Slice([byte[]]$b, [int]$o, [int]$n) { $r = New-Object byte[] $n; [Array]::Copy($b, $o, $r, 0, $n); return $r }
 
 # ---- inputs -----------------------------------------------------------------
-function Find-Stock {
+function Find-Stocks {
     if ($Stock) {
         if (-not (Test-Path -LiteralPath $Stock)) { Fail "stock firmware file not found: $Stock" }
-        return (Resolve-Path -LiteralPath $Stock).Path
+        return @((Resolve-Path -LiteralPath $Stock).Path)
     }
+    $found = @()
     $dirs = @($Here, (Split-Path $Here), (Join-Path $env:USERPROFILE 'Downloads'), (Join-Path $env:USERPROFILE 'Desktop'), (Get-Location).Path)
-    foreach ($d in $dirs) {
-        if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue }
-        $f = Get-ChildItem -LiteralPath $d -Filter 'HIFIYF18*.IMG' -File -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($f) { return $f.FullName }
+    foreach ($k in $KNOWN) {
+        foreach ($d in $dirs) {
+            if (-not $d -or -not (Test-Path -LiteralPath $d)) { continue }
+            $f = Get-ChildItem -LiteralPath $d -Filter ($k.Name + '*.IMG') -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($f) { $found += $f.FullName; break }
+        }
     }
-    Warn "Could not find HIFIYF18.IMG (the official AP30 firmware v1.7.8 update file)."
-    Say  "Download it from Hidizs (AP30 firmware v1.7.8), then choose it in the window that opens,"
+    if ($found.Count -gt 0) { return $found }
+    Warn "Could not find the official AP30 firmware file: $FILES_TEXT."
+    Say  "Use the file for the version your player runs now (Settings > About on the stock firmware)."
+    Say  "Download it from Hidizs, then choose it in the window that opens,"
     Say  "or put it next to this script and run the installer again."
     try {
         Add-Type -AssemblyName System.Windows.Forms
         $dlg = New-Object System.Windows.Forms.OpenFileDialog
-        $dlg.Title = 'Select HIFIYF18.IMG (Hidizs AP30 firmware v1.7.8)'
+        $dlg.Title = "Select $FILES_TEXT (Hidizs AP30 firmware)"
         $dlg.Filter = 'AP30 firmware (*.IMG)|*.IMG|All files (*.*)|*.*'
-        if ($dlg.ShowDialog() -eq 'OK') { return $dlg.FileName }
+        if ($dlg.ShowDialog() -eq 'OK') { return @($dlg.FileName) }
     } catch { }
-    Fail "HIFIYF18.IMG is needed. See docs/ap30/Installation.md, step 1."
+    Fail "the official firmware file is needed ($FILES_TEXT). See docs/ap30/Installation.md, step 1."
 }
 
-function Read-Stock {
-    $p = Find-Stock
-    Say "Stock firmware: $p"
-    if ((Get-FileSha $p) -ne $STOCK_SHA) {
-        Fail "$p is not the AP30 v1.7.8 firmware (SHA-256 does not match). Aerogel is built against v1.7.8 only."
+# Every usable stock file found: @{ Ver; Path; Bytes; DataOff }.
+function Read-Stocks {
+    $list = @()
+    foreach ($p in Find-Stocks) {
+        $sha = Get-FileSha $p
+        $k = $KNOWN | Where-Object { $_.Sha -eq $sha } | Select-Object -First 1
+        if (-not $k) {
+            if ($Stock) { Fail "$p is not a supported AP30 firmware file (SHA-256 does not match $FILES_TEXT)." }
+            Warn "Skipping $p (not an unmodified $FILES_TEXT)."
+            continue
+        }
+        $b = [IO.File]::ReadAllBytes($p)
+        # The layout this script relies on.
+        $base = U32 $b 0x200
+        if ($base -ne $RUN_BASE -or (U32 $b 0x20C) -ne $RUN_BASE) { Fail "unexpected module table in $p" }
+        $codeLoad = U32 $b 0x208
+        if (0x200 + $codeLoad - $base -ne $WIN_OFF) { Fail "unexpected module 0 offset in $p" }
+        $dataOff = 0x200 + (U32 $b 0x214) - $base
+        $dataLen = U32 $b 0x21C
+        if ((U32 $b 0x218) -ne $STACK_TOP -or $dataOff -lt $WIN_OFF -or $dataOff + $dataLen -gt $WIN_OFF + $WIN_MAX) {
+            Fail "unexpected module 0 data section in $p"
+        }
+        Say ("Stock firmware v{0}: {1}" -f $k.Ver, $p)
+        $list += @{ Ver = $k.Ver; Path = $p; Bytes = $b; DataOff = $dataOff }
     }
-    $b = [IO.File]::ReadAllBytes($p)
-    # The layout this script relies on.
-    $base = U32 $b 0x200
-    if ($base -ne $RUN_BASE -or (U32 $b 0x20C) -ne $RUN_BASE) { Fail "unexpected module table in the stock file" }
-    $codeLoad = U32 $b 0x208
-    if (0x200 + $codeLoad - $base -ne $WIN_OFF) { Fail "unexpected module 0 offset in the stock file" }
-    $dataOff = 0x200 + (U32 $b 0x214) - $base
-    $dataLen = U32 $b 0x21C
-    if ((U32 $b 0x218) -ne $STACK_TOP -or $dataOff -lt $WIN_OFF -or $dataOff + $dataLen -gt $WIN_OFF + $WIN_MAX) {
-        Fail "unexpected module 0 data section in the stock file"
+    if ($list.Count -eq 0) { Fail "no usable stock firmware file ($FILES_TEXT)." }
+    return ,$list
+}
+
+# The stock file the player's firmware belongs to: @{ Stock; State } or $null.
+function Select-Stock($stocks, [byte[]]$live) {
+    foreach ($st in $stocks) {
+        $state = Get-State $st $live
+        if ($state -ne 'unknown') { return @{ Stock = $st; State = $state } }
     }
-    return @{ Bytes = $b; DataOff = $dataOff }
+    return $null
+}
+
+# One stock file for actions that do not depend on the player (full restore,
+# image): the only one found, or the user's pick.
+function Pick-Stock($stocks) {
+    if ($stocks.Count -eq 1) { return $stocks[0] }
+    Say "More than one stock firmware file was found:"
+    for ($i = 0; $i -lt $stocks.Count; $i++) { Say ("  {0}. v{1}  {2}" -f ($i + 1), $stocks[$i].Ver, $stocks[$i].Path) }
+    $n = 0
+    $pick = Read-Host "Which version (number)"
+    if (-not [int]::TryParse($pick, [ref]$n) -or $n -lt 1 -or $n -gt $stocks.Count) { Fail "no such file" }
+    return $stocks[$n - 1]
+}
+
+function Unknown-Firmware {
+    Fail ("the player's firmware is not a stock version this installer knows, and not Aerogel. " +
+          "Supported: stock v1.7.8 and v1.8.3 (put the matching file, $FILES_TEXT, next to the installer). " +
+          "Or update the player with the official Hidizs updater first, or use 'Restore stock firmware (full rewrite)'.")
 }
 
 function Read-Bin {
@@ -275,27 +324,23 @@ function Show-Restart {
 # ---- actions ----------------------------------------------------------------
 function Invoke-Install {
     Step "Checking files"
-    $stock = Read-Stock
+    $stocks = Read-Stocks
     $prog = Read-Bin
-    $img = New-Fw1Image $stock $prog
-    $range = Get-Range $img
     Wait-Player
     Step "Checking what is on the player"
     $live = Read-Fw1
-    $state = Get-State $stock $live
+    $sel = Select-Stock $stocks $live
+    if (-not $sel) { Save-Backup $live 'unknown'; Unknown-Firmware }
+    $stock = $sel.Stock
+    $state = $sel.State
+    $img = New-Fw1Image $stock $prog
+    $range = Get-Range $img
     if ((Get-Sha (Get-Range $live)) -eq (Get-Sha $range)) {
         Good "This Aerogel build is already installed. Nothing to write."
         Show-Restart; Offer-SdCard; return
     }
-    switch ($state) {
-        'stock'   { Say "The player runs stock firmware v1.7.8." }
-        'aerogel' { Say "The player runs another Aerogel build; it will be updated." }
-        default {
-            Save-Backup $live 'unknown'
-            Fail ("the player's firmware is not stock v1.7.8 and not Aerogel. " +
-                  "Update it to v1.7.8 with the official Hidizs updater first, or use 'Restore stock firmware (full)'.")
-        }
-    }
+    if ($state -eq 'stock') { Say ("The player runs stock firmware v{0}." -f $stock.Ver) }
+    else { Say ("The player runs another Aerogel build (on v{0}); it will be updated." -f $stock.Ver) }
     Save-Backup $live $state
     if (-not (Confirm-Action "Install Aerogel now?")) { Say "Cancelled. Nothing was written."; return }
     Step "Installing"
@@ -331,18 +376,22 @@ function Offer-SdCard {
 
 function Invoke-Restore {
     Step "Checking files"
-    $stock = Read-Stock
+    $stocks = Read-Stocks
     Wait-Player
     Step "Checking what is on the player"
     $live = Read-Fw1
-    $state = Get-State $stock $live
-    if ($state -eq 'stock') { Good "The player already runs stock firmware v1.7.8. Nothing to write."; Show-Restart; return }
-    if ($state -ne 'aerogel') {
+    $sel = Select-Stock $stocks $live
+    if (-not $sel) {
         Save-Backup $live 'unknown'
-        Fail "the player's firmware is neither Aerogel nor stock v1.7.8. Use 'Restore stock firmware (full)' instead."
+        Fail ("the player's firmware does not match any stock file found ($FILES_TEXT). " +
+              "Put the file for the version the player had before Aerogel next to the installer, " +
+              "or use 'Restore stock firmware (full rewrite)'.")
     }
+    $stock = $sel.Stock
+    $state = $sel.State
+    if ($state -eq 'stock') { Good ("The player already runs stock firmware v{0}. Nothing to write." -f $stock.Ver); Show-Restart; return }
     Save-Backup $live $state
-    if (-not (Confirm-Action "Put stock firmware v1.7.8 back?")) { Say "Cancelled. Nothing was written."; return }
+    if (-not (Confirm-Action ("Put stock firmware v{0} back?" -f $stock.Ver))) { Say "Cancelled. Nothing was written."; return }
     Step "Restoring stock firmware"
     Write-Sectors $FIRST_LBA (Slice $stock.Bytes ($FIRST_LBA * 512) ($COUNT * 512)) 'stock firmware'
     Good "Stock firmware restored."
@@ -372,20 +421,22 @@ function Invoke-Backup {
     Wait-Player
     $live = Read-Fw1
     $state = 'unknown'
-    try { $state = Get-State (Read-Stock) $live } catch { }
+    try { $sel = Select-Stock (Read-Stocks) $live; if ($sel) { $state = $sel.State } } catch { }
     Save-Backup $live $state
 }
 
 function Invoke-Check {
     Step "Checking files"
-    $stock = Read-Stock
+    $stocks = Read-Stocks
     $prog = $null
     try { $prog = Read-Bin } catch { Warn "(no usable aerogel_ap30.bin; checking the player only)" }
     Wait-Player
     $live = Read-Fw1
-    $state = Get-State $stock $live
+    $sel = Select-Stock $stocks $live
     Say ""
-    Say "Player firmware: $state"
+    if (-not $sel) { Say "Player firmware: unknown (not a stock file found here, not Aerogel)"; Show-Restart; return }
+    $stock = $sel.Stock
+    Say ("Player firmware: {0} (v{1})" -f $sel.State, $stock.Ver)
     if ($prog) {
         $same = (Get-Sha (Get-Range $live)) -eq (Get-Sha (Get-Range (New-Fw1Image $stock $prog)))
         Say ("This Aerogel build installed: {0}" -f $(if ($same) { 'yes' } else { 'no' }))
@@ -395,7 +446,7 @@ function Invoke-Check {
 
 function Invoke-Image {
     if (-not $OutDir) { Fail "-OutDir is needed for the Image action" }
-    $stock = Read-Stock
+    $stock = Pick-Stock (Read-Stocks)
     $prog = Read-Bin
     $img = New-Fw1Image $stock $prog
     New-Item -ItemType Directory -Force $OutDir | Out-Null
@@ -469,7 +520,7 @@ function Show-Menu {
         Write-Host "  Aerogel for the Hidizs AP30" -ForegroundColor Cyan
         Write-Host "  ---------------------------"
         Write-Host "  1. Install or update Aerogel"
-        Write-Host "  2. Restore stock firmware (v1.7.8)"
+        Write-Host "  2. Restore stock firmware"
         Write-Host "  3. Set up the SD card (fonts, folders)"
         Write-Host "  4. Back up the player's firmware only"
         Write-Host "  5. Check what is installed"
@@ -483,7 +534,7 @@ function Show-Menu {
                 '^3$' { [void](Invoke-SdCard) }
                 '^4$' { Invoke-Backup }
                 '^5$' { Invoke-Check }
-                '^6$' { $s = Read-Stock; Invoke-RestoreFull (Slice $s.Bytes 0 ($FW1_SECTORS * 512)) 'stock firmware v1.7.8' }
+                '^6$' { $s = Pick-Stock (Read-Stocks); Invoke-RestoreFull (Slice $s.Bytes 0 ($FW1_SECTORS * 512)) "stock firmware v$($s.Ver)" }
                 '^[qQ]$' { return }
             }
         } catch {
@@ -497,7 +548,7 @@ try {
         'Menu'          { Show-Menu }
         'Install'       { Invoke-Install }
         'Restore'       { Invoke-Restore }
-        'RestoreFull'   { $s = Read-Stock; Invoke-RestoreFull (Slice $s.Bytes 0 ($FW1_SECTORS * 512)) 'stock firmware v1.7.8' }
+        'RestoreFull'   { $s = Pick-Stock (Read-Stocks); Invoke-RestoreFull (Slice $s.Bytes 0 ($FW1_SECTORS * 512)) "stock firmware v$($s.Ver)" }
         'RestoreBackup' {
             if (-not $BackupFile -or -not (Test-Path -LiteralPath $BackupFile)) { Fail "-BackupFile <ap30-fw1-*.bin> is needed" }
             $b = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $BackupFile).Path)

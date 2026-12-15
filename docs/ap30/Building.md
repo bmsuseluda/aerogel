@@ -145,6 +145,8 @@ Linux and macOS builds work the same way (`libusb-1.0-0-dev` / `brew install lib
 
    Only continue past the backup if the player is stock v1.7.8 (the `cmp`
    prints `stock-v1.7.8`) or already runs Aerogel.
+   For a v1.8.3 player, use `HIFIYF23.IMG` in place of `HIFIYF18.IMG` in
+   these commands; the layout is the same.
 
 3. To go back to stock: `rkdeveloptool wl 0 fw1-backup.bin` (your own backup),
    or write the first 29360128 bytes of `HIFIYF18.IMG` at LBA 0.

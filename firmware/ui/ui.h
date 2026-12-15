@@ -23,7 +23,11 @@
 #include "internal/hal.h"   /* input_event_t (services input contract) */
 
 #define RECHORD_UI_VERSION "0.1.0"
+#ifdef BOARD_AP30
+#define UI_STACK_MAX       10   /* Library lists > Now Playing > Quick > ... */
+#else
 #define UI_STACK_MAX       6
+#endif
 
 /* Screen vtable.  All hooks are optional (NULL-safe). */
 typedef struct ui_screen {

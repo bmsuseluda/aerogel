@@ -40,10 +40,15 @@ int battery_level_from_mv(int mv)
     return BATTERY_LEVELS - 1;
 }
 
-/* Typical Li-ion discharge (open circuit, rested cell). */
+/* Li-ion discharge as this ADC reads it. The AP30 reads 4.30-4.42 V off the
+ * cable on a charged cell (a 4.35 V cell and/or a reference that reads a few
+ * percent high), so the typical 4.15 V "full" showed 100 % nearly all the
+ * time (field report). The usual curve scaled up, with full at 4.25 V: a
+ * charged cell settles a little under 4.33 V and should still read 100 %
+ * (field report: stuck at 98 %). */
 static const struct { short mv; short pct; } k_curve[] = {
-    { 3300, 0 }, { 3500, 10 }, { 3650, 30 }, { 3750, 50 },
-    { 3850, 70 }, { 3950, 85 }, { 4050, 95 }, { 4150, 100 }
+    { 3420, 0 }, { 3620, 10 }, { 3790, 30 }, { 3900, 50 },
+    { 4000, 70 }, { 4110, 85 }, { 4190, 95 }, { 4250, 100 }
 };
 #define CURVE_N ((int)(sizeof k_curve / sizeof k_curve[0]))
 
@@ -100,21 +105,32 @@ static int read_mv_once(void)
     return (int)((((unsigned)adc << 1) * 2500u) >> 10);
 }
 
+/* Eight conversions, sorted; the mean of the middle four. Single readings
+ * swing by 300+ mV under load (field log: 4041 then 4392 mV 15 s apart off
+ * the cable), and a plain mean let one outlier move the level. */
 void battery_poll(void)
 {
-    int sum = 0;
+    int v[8];
     int n = 0;
-    int i;
+    int i, j;
 
     for (i = 0; i < 8; i++) {
         int mv = read_mv_once();
 
-        if (mv >= 0) {
-            sum += mv;
-            n++;
-        }
+        if (mv >= 0)
+            v[n++] = mv;
     }
-    battery_feed_mv(n == 0 ? -1 : sum / n, s_charging);
+    for (i = 1; i < n; i++)
+        for (j = i; j > 0 && v[j - 1] > v[j]; j--) {
+            int t = v[j];
+
+            v[j] = v[j - 1];
+            v[j - 1] = t;
+        }
+    if (n == 8)
+        battery_feed_mv((v[2] + v[3] + v[4] + v[5]) / 4, s_charging);
+    else
+        battery_feed_mv(n == 0 ? -1 : v[n / 2], s_charging);
 }
 
 int battery_mv(void)      { return s_mv; }

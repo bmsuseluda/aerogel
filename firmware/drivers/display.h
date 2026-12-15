@@ -130,6 +130,12 @@ extern void (*display_pump)(void);
  * instead of the whole band. */
 void display_flush_rect(int x0, int y0, int x1, int y1);
 
+/* Open the panel window (inclusive, logical coordinates, NOT clipped) and
+ * start RAMWR: the caller then sends exactly (x1-x0+1)*(y1-y0+1) pixels with
+ * panel_io_send_pixel(), row-major. Bypasses the framebuffer (game_ap.c
+ * streams the scaled Game Boy frame this way). */
+void display_stream_begin(int x0, int y0, int x1, int y1);
+
 /*
  * Fill the whole framebuffer with 'rgb565'. Framebuffer only -- flush to make
  * visible.

@@ -104,9 +104,17 @@ static int htab_find(const char *path, media_rec_t *out)
     return 0;
 }
 
+static int is_audio(const char *name);
+
+int media_scan_is_audio(const char *name)
+{
+    return is_audio(name);
+}
+
 static int is_audio(const char *name)
 {
-    static const char *const k_ext[] = { ".mp3", ".flac", ".wav", ".dsf", ".dff", ".aiff", ".aif" };
+    static const char *const k_ext[] = { ".mp3", ".flac", ".wav", ".dsf", ".dff", ".aiff", ".aif",
+                                         ".m4a", ".ogg", ".oga", ".opus" };
     size_t n = strlen(name), k;
 
     for (k = 0; k < sizeof k_ext / sizeof k_ext[0]; k++) {

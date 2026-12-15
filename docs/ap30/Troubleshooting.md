@@ -67,24 +67,27 @@ to 15 s, then press Power. If it still does not start, see [Recovery](Recovery.m
 
 ### "No index" / the library is empty
 
-Run **Home → More → Refresh library**. The library is built from the SD card
+Run **Settings → System → Update index**. The library is built from the SD card
 and starts empty.
 
 ### New music or a new format doesn't show up
 
-Run **Refresh library**. After updating Aerogel to a version that adds formats,
-use **More → System → Rebuild index**.
-
-### Next / previous does nothing
-
-The track was opened from **Files** and isn't in the library index yet, so
-it plays on its own. Run **Refresh library**, or open it from Library.
+Run **Settings → System → Update index** (it also runs by itself after USB
+storage). After
+updating Aerogel to a version that adds formats,
+use **Settings → System → Rebuild index**.
 
 ### A track says it cannot be opened
 
-Check [Formats](Formats.md). Common causes are ALAC/AAC in `.m4a`, Ogg or
-Opus, 352.8/384 kHz files, FLAC with 32768-sample blocks, float WAV and
-DST-compressed DFF.
+Check [Formats](Formats.md). Common causes are 352.8/384 kHz files, FLAC
+with 32768-sample blocks, float WAV, DST-compressed DFF, HE-AAC (AAC+) and
+Vorbis at quality 10.
+
+If **every** `.m4a`, `.ogg` or `.opus` file fails, the decoders are missing:
+the card needs `/.rechord/codecs/` with `alac.bin`, `aac.bin`, `vorbis.bin`
+and `opus.bin`. Run the installer's **3. Set up the SD card** again, or copy
+`sd/.rechord/codecs` from the release zip. Use the decoders from the same
+release as the firmware.
 
 ### No album art
 

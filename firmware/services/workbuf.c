@@ -14,7 +14,14 @@
 #include <stddef.h>
 
 static unsigned s_owner;
+#ifdef RECHORD_CORE_B
+/* Core B: fixed at the start of BB_RAM (bb.ld .workbuf) because codec
+ * overlays are linked to run here (player/ovl_abi.h OVL_BASE). */
+static unsigned char s_buf[WORKBUF_BYTES]
+    __attribute__((aligned(8), section(".workbuf")));
+#else
 static unsigned char s_buf[WORKBUF_BYTES] __attribute__((aligned(8)));
+#endif
 
 void *workbuf_claim(unsigned owner)
 {

@@ -225,6 +225,23 @@ static void cat_draw(void)
     menu_draw_item(DISPLAY_H - THEME_ITEM_H, footer, NULL, false);
 }
 
+/* The selected track's "/SD/..." path (song lists only). 0 or -1. */
+int library_cat_selected(char *out, int cap)
+{
+    media_rec_t rec;
+    size_t n;
+
+    if (!s_cat.mode || s_cat.cursor < 0 || (unsigned)s_cat.cursor >= cat_total() ||
+        mq_filter_get((unsigned)s_cat.cursor, &rec) != FS_OK)
+        return -1;
+    n = strlen(rec.path);
+    if (n + 2u > (size_t)cap)
+        return -1;
+    out[0] = '/';
+    memcpy(out + 1, rec.path, n + 1u);
+    return 0;
+}
+
 /* Long SELECT: toggle the selected track's favorite (all songs views). */
 static void cat_toggle_favorite(void)
 {

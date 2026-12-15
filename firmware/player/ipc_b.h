@@ -63,6 +63,7 @@ typedef struct
     /* Resume/start position: Core B seeks BEFORE its first decode round, so
      * the first PCM it produces is already at this position. 0 = start. */
     long        start_ms;
+    int         b_codec;       /* Core B codec id (0 = by extension)     */
 } ipc_b_track_t;
 
 /* Snapshot returned by ipc_b_poll_state(). */
@@ -266,5 +267,13 @@ int ipc_b_set_replaygain(int gain_q16);
  * curve set before playback still reaches B. Returns 0, or < 0 when the
  * curve does not validate. */
 int ipc_b_set_eq(int enabled, const eq_curve_t *curve);
+
+/* Game Boy (game_ap.c): load gb.bin, open `rom` into file ring 0 and start
+ * the game on Core B. Playback must be stopped first. 0 on success; -2 when
+ * gb.bin is missing or damaged, -3 when the ROM cannot be opened, -1 when
+ * Core B did not answer. */
+int ipc_b_game_start(const char *rom);
+/* Ask the game to quit, wait (bounded) for Core B, close the ring. */
+void ipc_b_game_stop(void);
 
 #endif /* RECHORD_IPC_B_H */

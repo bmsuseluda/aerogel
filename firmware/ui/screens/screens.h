@@ -116,6 +116,14 @@ void browser_screen_set_root_keep_path(const char *path);
 void browser_screen_open_at(const char *path, int row);
 const browser_state_t *browser_screen_state(void);
 
+/* Folder playback when the folder is not in the media index yet (files
+ * copied since the last index update): the play list holds the entries'
+ * positions in the folder listing, tagged with BROWSER_FOLDER_TAG so the
+ * player's resolver (ap_ui.c media_resolve) sends them here. Index record
+ * numbers stay below the tag. */
+#define BROWSER_FOLDER_TAG 0x8000u
+int browser_folder_resolve(uint16_t idx, char *path, int cap);
+
 /* ======================================================================
  * player_screen — now-playing skeleton
  * ====================================================================== */
@@ -203,6 +211,7 @@ void settings_screen_set_themes_root(const char *root);
 extern const ui_screen_t library_screen;       /* category menu */
 extern const ui_screen_t library_cat_screen;   /* names -> songs  */
 void library_cat_open(int cat);                /* set the category before pushing */
+int  library_cat_selected(char *out, int cap); /* selected song's path, 0 = ok */
 
 void settings_screen_reload(void);   /* settings_load() into the live copy  */
 void settings_screen_store(void);    /* settings_save() the live copy       */

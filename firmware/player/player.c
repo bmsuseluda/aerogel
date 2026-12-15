@@ -128,6 +128,10 @@ extern const codec_t codec_flac;
 extern const codec_t codec_dsf;
 extern const codec_t codec_aiff;
 extern const codec_t codec_aif;
+extern const codec_t codec_m4a;
+extern const codec_t codec_ogg;
+extern const codec_t codec_oga;
+extern const codec_t codec_opus;
 extern const codec_t codec_dff;
 
 /* ---- tiny libc-free helpers ---- */
@@ -448,6 +452,7 @@ static int open_codec_only(const char *path)
     fmt.channels = 2;
     fmt.bits = 16;
     fmt.dsd_rate = 0;
+    fmt.b_codec = 0;
     if (c->format != 0 && c->format(codec_state(), &fmt) < 0) {
         close_codec_only();
         ipc_b_note_open_failed(path, PLAYER_ERR);
@@ -603,6 +608,7 @@ static void build_ipc_track(ipc_b_track_t *t)
     t->gapless_padding = g.gapless.padding_samples;
     t->rg_gain_q16 = g.rg_gain_q16;
     t->start_ms = g.base_ms;
+    t->b_codec = g.fmt.b_codec;
 }
 
 /* Peek the next track's device path WITHOUT consuming the queue/list.
@@ -928,6 +934,10 @@ int player_init(void)
     player_register_codec(codec_aiff.extensions, &codec_aiff);
     player_register_codec(codec_aif.extensions, &codec_aif);
     player_register_codec(codec_dff.extensions, &codec_dff);
+    player_register_codec(codec_m4a.extensions, &codec_m4a);
+    player_register_codec(codec_ogg.extensions, &codec_ogg);
+    player_register_codec(codec_oga.extensions, &codec_oga);
+    player_register_codec(codec_opus.extensions, &codec_opus);
 
     return ipc_b_init();
 }

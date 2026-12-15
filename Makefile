@@ -87,6 +87,7 @@ $(BB_CORE_ELF): $(BB_CORE_SRCS) firmware/player/ipc_shared.h firmware/bb/bb.ld
 	@$(MKDIR_P) $(BB_CORE_DIR)
 	$(CC) -mcpu=cortex-m3 -mthumb -Os -ffreestanding -fno-builtin \
 	    -nostdlib -ffunction-sections -fdata-sections -fcommon \
+	    -DRECHORD_CORE_B \
 	    -Wno-incompatible-pointer-types -Wno-int-conversion \
 	    -Wno-implicit-function-declaration -Wno-implicit-int \
 	    -Wno-builtin-declaration-mismatch -Wno-return-mismatch \
@@ -101,6 +102,92 @@ $(BB_CORE_BLOB): $(BB_CORE_BIN)
 	cd $(BB_CORE_DIR) && $(OBJCOPY) -I binary -O elf32-littlearm -B arm \
 	    --rename-section .data=.rodata,alloc,load,readonly,data,contents \
 	    bb_core.bin bb_core_blob.o
+
+# ---- Core B codec overlays (Aerogel; firmware/player/ovl_abi.h) ------------
+# Each decoder that does not fit Core B's 80 KiB resident image is linked on
+# its own at OVL_BASE (firmware/ovl/ovl.ld) and shipped on the SD card as
+# /.rechord/codecs/<name>.bin; the AP loads it before an OPEN.
+OVL_DIR   := $(CFW_BUILD_DIR)/codecs
+OVL_CFLAGS := -mcpu=cortex-m3 -mthumb -Os -ffreestanding -fno-builtin -nostdlib \
+    -ffunction-sections -fdata-sections -Wno-multichar \
+    -Ifirmware -Ifirmware/libc -Ifirmware/player -Ifirmware/ovl
+OVL_COMMON := firmware/ovl/ovl_rt.c firmware/libc/mem.c firmware/libc/str.c
+OVL_MP4    := firmware/ovl/ovl_mp4.c firmware/player/mp4_lite.c
+
+OVL_ALAC_SRCS := $(OVL_COMMON) $(OVL_MP4) firmware/ovl/alac/ovl_alac.c \
+    firmware/ovl/alac/alac_dec.c firmware/ovl/alac/apple/ag_dec.c \
+    firmware/ovl/alac/apple/dp_dec.c firmware/ovl/alac/apple/ALACBitUtilities.c
+
+# FAAD2 (GPL-2.0-or-later), AAC-LC only, fixed point.
+OVL_FAAD := bits cfft common decoder drc error filtbank huffman is mdct mp4 \
+    ms output pns pulse specrec syntax tns
+OVL_AAC_SRCS := $(OVL_COMMON) $(OVL_MP4) firmware/ovl/aac/ovl_aac.c \
+    $(addprefix firmware/ovl/aac/faad/,$(addsuffix .c,$(OVL_FAAD)))
+OVL_AAC_CFLAGS := -Ifirmware/ovl/aac/faad -DFIXED_POINT -DLC_ONLY_DECODER \
+    -DDISABLE_SBR -DPACKAGE_VERSION='"aerogel"' -DHAVE_STDINT_H -DHAVE_STRING_H \
+    -DSTDC_HEADERS -DNDEBUG -w
+
+# libopus 1.5.2 (BSD-3-Clause), decoder only, fixed point. Its scratch
+# pseudostack (measured peak ~8 KiB) comes from the overlay heap.
+OVL_OPUS_DIR := firmware/ovl/opus/libopus
+OVL_OPUS_SRCS := $(OVL_COMMON) firmware/ovl/ogg_lite.c firmware/ovl/opus/ovl_opus.c \
+    $(wildcard $(OVL_OPUS_DIR)/celt/*.c $(OVL_OPUS_DIR)/silk/*.c $(OVL_OPUS_DIR)/src/*.c)
+OVL_OPUS_CFLAGS := -DFIXED_POINT -DDISABLE_FLOAT_API -DOPUS_BUILD \
+    -DNONTHREADSAFE_PSEUDOSTACK -DOPUS_SCRATCH_KB=12 -DNDEBUG -w \
+    -I$(OVL_OPUS_DIR)/include -I$(OVL_OPUS_DIR)/celt -I$(OVL_OPUS_DIR)/silk \
+    -I$(OVL_OPUS_DIR)/silk/fixed -I$(OVL_OPUS_DIR)/src
+
+# Tremor lowmem (BSD-3-Clause), integer Vorbis; C only (its ARM asm is
+# ARM-mode). alloca is served from the overlay heap (tremor/os.h).
+OVL_TREMOR := bitwise codebook dsp floor0 floor1 floor_lookup framing info \
+    mapping0 mdct misc res012 vorbisfile
+OVL_VORBIS_SRCS := $(OVL_COMMON) firmware/ovl/vorbis/ovl_vorbis.c firmware/ovl/vorbis/ogg_slim.c \
+    $(addprefix firmware/ovl/vorbis/tremor/,$(addsuffix .c,$(OVL_TREMOR)))
+OVL_VORBIS_CFLAGS := -Ifirmware/ovl/vorbis/tremor -DTREMOR_HEAP_ALLOCA -DNDEBUG -w
+
+# libmad 0.15.1b (GPL-2.0-or-later), fixed point (FPM_ARM: smull/smlal), behind
+# minimp3's API so codecs/mp3.c is shared with the resident decoder. -O2: the
+# whole point of this overlay is decode speed on the FPU-less Core B.
+OVL_MAD := bit fixed frame huffman layer12 layer3 stream synth timer
+OVL_MP3_SRCS := $(OVL_COMMON) firmware/ovl/mp3/ovl_mp3.c \
+    $(addprefix firmware/ovl/mp3/libmad/,$(addsuffix .c,$(OVL_MAD)))
+OVL_MP3_CFLAGS := -O2 -DFPM_ARM -DHAVE_CONFIG_H -Ifirmware/ovl/mp3/libmad \
+    -Ifirmware/ovl/mp3 -Ifirmware/services -w
+
+# Game Boy emulator (Peanut-GB, MIT): not a codec, started by IPC_C_GAME.
+# Own linker script (no heap; ends below the game control block).
+OVL_GB_SRCS := firmware/ovl/gb/ovl_gb.c firmware/libc/mem.c firmware/libc/str.c
+OVL_GB_CFLAGS := -O2 -Ifirmware/ovl/gb -w
+
+$(OVL_DIR)/gb.elf: $(OVL_GB_SRCS) firmware/ovl/gb/gb.ld firmware/ovl/gb/peanut_gb/peanut_gb.h firmware/player/ovl_abi.h
+	@$(MKDIR_P) $(OVL_DIR)
+	$(CC) $(OVL_CFLAGS) $(OVL_GB_CFLAGS) -T firmware/ovl/gb/gb.ld $(OVL_GB_SRCS) -lgcc \
+	    -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map,$(OVL_DIR)/gb.map -o $@
+$(OVL_DIR)/gb.bin: $(OVL_DIR)/gb.elf ap30/tools/ovl_pack.py
+	$(OBJCOPY) -O binary $< $(OVL_DIR)/gb.raw
+	$(PYTHON) ap30/tools/ovl_pack.py $(OVL_DIR)/gb.raw $@ 16 gb
+
+# $(call ovl_rule,name,id,sources,extra-cflags)
+define ovl_rule
+$(OVL_DIR)/$(1).elf: $(3) firmware/ovl/ovl.ld firmware/player/ovl_abi.h
+	@$$(MKDIR_P) $(OVL_DIR)
+	$$(CC) $$(OVL_CFLAGS) $(4) -T firmware/ovl/ovl.ld $(3) -lgcc \
+	    -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map,$(OVL_DIR)/$(1).map -o $$@
+$(OVL_DIR)/$(1).bin: $(OVL_DIR)/$(1).elf ap30/tools/ovl_pack.py
+	$$(OBJCOPY) -O binary $$< $(OVL_DIR)/$(1).raw
+	$$(PYTHON) ap30/tools/ovl_pack.py $(OVL_DIR)/$(1).raw $$@ $(2) $(1)
+endef
+
+$(eval $(call ovl_rule,alac,4,$(OVL_ALAC_SRCS),-Ifirmware/ovl/alac))
+$(eval $(call ovl_rule,aac,5,$(OVL_AAC_SRCS),$(OVL_AAC_CFLAGS)))
+$(eval $(call ovl_rule,vorbis,6,$(OVL_VORBIS_SRCS),$(OVL_VORBIS_CFLAGS)))
+$(eval $(call ovl_rule,opus,7,$(OVL_OPUS_SRCS),$(OVL_OPUS_CFLAGS)))
+$(eval $(call ovl_rule,mp3,8,$(OVL_MP3_SRCS),$(OVL_MP3_CFLAGS)))
+
+OVL_BINS := $(OVL_DIR)/alac.bin $(OVL_DIR)/aac.bin $(OVL_DIR)/vorbis.bin \
+    $(OVL_DIR)/opus.bin $(OVL_DIR)/mp3.bin $(OVL_DIR)/gb.bin
+.PHONY: codecs
+codecs: $(OVL_BINS)
 
 # BRNOMT-82: tiny code overlay linked at the free 0x0304AE64 window and
 # embedded in the AP image below the initial-row gate. Linked only when

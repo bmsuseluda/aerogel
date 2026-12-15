@@ -18,6 +18,9 @@
 #include "../theme.h"
 #include "../../player/player.h"
 #include "../internal/hal.h"
+#ifdef BOARD_AP30
+#include "../../apx/x_pl.h"
+#endif
 
 /* ---- quick settings ---------------------------------------------------- */
 
@@ -60,20 +63,33 @@ static void on_playlist(void)
     ui_push_screen(&quick_playlist_screen);
 }
 
-static const menu_item_t s_quick_items[] = {
+static const menu_item_t k_quick_base[] = {
     { "Shuffle",  shuffle_value,  on_shuffle },
     { "Repeat",   repeat_value,   on_repeat },
-    { "Playlist", playlist_value, on_playlist },
+    { "Queue",    playlist_value, on_playlist },
 };
 
-static const menu_model_t s_quick_model = {
-    "Quick settings", s_quick_items, 3, NULL
-};
+/* AP30: the items for the screen underneath (playlist edits, favourite, add
+ * to playlist) come first, then the base three, then the target track. */
+static menu_item_t s_quick_items[12];
+static menu_model_t s_quick_model = { "Quick settings", s_quick_items, 3, NULL };
 
 static menu_view_t s_quick_view;
 
 static void quick_on_enter(void)
 {
+    int n = 0;
+
+#ifdef BOARD_AP30
+    x_quick_enter();
+    n = x_quick_items(s_quick_items);
+#endif
+    memcpy(&s_quick_items[n], k_quick_base, sizeof k_quick_base);
+    n += 3;
+#ifdef BOARD_AP30
+    n += x_quick_tail(&s_quick_items[n]);
+#endif
+    s_quick_model.item_count = n;
     menu_view_init(&s_quick_view);
 }
 

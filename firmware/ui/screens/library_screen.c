@@ -36,8 +36,17 @@ static void open_favorites(void)    { open_cat(MQ_FAVORITES); }
 static void open_recent(void)       { open_cat(MQ_RECENT); }
 static void open_most_played(void)  { open_cat(MQ_MOST_PLAYED); }
 
+#ifdef BOARD_AP30
+#include "../../apx/x_pl.h"
+#undef MQ_LIBRARY_ITEMS
+#define MQ_LIBRARY_ITEMS (MQ_COUNT + 4)   /* + Playlists */
+#endif
+
 static const menu_item_t k_items[MQ_LIBRARY_ITEMS] = {
     { "All Songs",    NULL, open_all },
+#ifdef BOARD_AP30
+    { "Playlists",    NULL, x_pls_open },
+#endif
     { "Album",        NULL, open_album },
     { "Artist",       NULL, open_artist },
     { "Genre",        NULL, open_genre },

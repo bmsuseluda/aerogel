@@ -29,6 +29,36 @@ The output is `build/ap30/aerogel_ap30.bin` plus a `.sha256` file. `build.sh`
 checks that the image fits the 0x38000-byte code window and starts with the
 expected vector table.
 
+It then builds the Core B decoder overlays, `build/ap30/codecs/alac.bin`,
+`aac.bin`, `vorbis.bin`, `opus.bin` and `mp3.bin` (`make ... codecs`), which go to
+`/.rechord/codecs/` on the SD card.
+
+### Codec overlays
+
+Each overlay (`firmware/ovl/`) is linked on its own to run from Core B's
+decode work buffer at `0x01031000` (155648 bytes, `firmware/ovl/ovl.ld`;
+ABI in `firmware/player/ovl_abi.h`). The image starts with a 40-byte header
+(magic `BOVL`, ABI version, codec id, size, `.bss` range, CRC-32, entry
+point), which `ap30/tools/ovl_pack.py` fills in. Before an OPEN the AP stops
+Core B, copies the file into the buffer and sends the codec id; Core B checks
+the header and CRC, zeroes `.bss` and calls the entry point, which returns a
+`codec_t`. What is left of the buffer after `.bss` is the overlay's heap
+(`firmware/ovl/ovl_rt.c`); Core B's stack is only about 20 KB, so large
+decoder buffers live there or in `.bss`.
+
+| Overlay | Sources | Host test |
+|---|---|---|
+| `alac.bin` | `ovl/alac/`, `ovl/ovl_mp4.c`, `player/mp4_lite.c` | bit-exact against ffmpeg |
+| `aac.bin` | `ovl/aac/` (FAAD2), MP4 shell as above | lag 0, > 100 dB SNR against ffmpeg |
+| `vorbis.bin` | `ovl/vorbis/` (Tremor, `ogg_slim.c`) | sample-exact length, ~64 dB SNR (16-bit output) |
+| `opus.bin` | `ovl/opus/` (libopus), `ovl/ogg_lite.c` | SILK bit-exact against libopus |
+| `mp3.bin` | `ovl/mp3/` (libmad behind minimp3's API), `player/codecs/mp3.c` | same length and LAME delay as minimp3, ~70 dB SNR (16-bit output) |
+
+`firmware/ovl/tests/ovl_host.c` runs an overlay's `codec_t` on a PC
+(build it with `-DOVL_HOST` and the overlay's sources) and
+`firmware/ovl/tests/cmp_pcm.py` compares its output with an ffmpeg decode
+(`ffmpeg -i x -f s32le -c:a pcm_s32le ref.raw`).
+
 Memory map (see `firmware/firmware_ap30.ld`, `firmware/bb/bb.ld` and
 `firmware/player/ipc_shared.h`):
 
@@ -148,6 +178,9 @@ python3 ap30/tools/font12_build.py fusion-pixel-12px-monospaced-zh_hans.bdf FONT
 | `firmware/drivers/usb_dac_rknanoc.c` | UAC2 USB DAC |
 | `firmware/player/codecs/dsd.c` | DSF/DFF → PCM |
 | `firmware/player/codecs/wav.c` | WAV + AIFF |
+| `firmware/player/codecs/m4a.c`, `ogg.c` | AP-side probes (tags, length) for M4A, Ogg, Opus |
+| `firmware/player/mp4_lite.c` | MP4/M4A demuxer (AP probe and overlays) |
+| `firmware/ovl/` | Core B codec overlays (ALAC, AAC, Vorbis, Opus) |
 | `firmware/services/art_embed.c`, `jpeg_small.c` | album art |
 
 Hardware findings: [Hardware.md](Hardware.md).

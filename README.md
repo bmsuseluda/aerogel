@@ -13,8 +13,8 @@ Rockchip RKnanoD chip). `GPL-3.0`
 </div>
 
 > [!WARNING]
-> **Experimental.** Aerogel replaces the player's firmware. It has been
-> tested on one AP30, not on many. The installer always backs up the player
+> **Stable, but use at your own risk.** Aerogel replaces the player's
+> firmware. It has been tested on one AP30, not on many. The installer always backs up the player
 > first and can put the stock firmware back, and the player's recovery mode
 > (maskrom) lives in the chip ROM, where no firmware can damage it. Still,
 > you use this at your own risk, and it is not supported by Hidizs.
@@ -22,7 +22,7 @@ Rockchip RKnanoD chip). `GPL-3.0`
 ## What you get
 
 - **Clean, fast UI.** A big-row home screen (Now Playing, Library, Files,
-  Settings, More) laid out for the AP30's rounded screen. The volume wheel
+  Settings, Games) laid out for the AP30's rounded screen. The volume wheel
   works everywhere and shows a small volume overlay.
 - **Library.** Browse by Artist, Album, Genre, Year, Album Artist, Composer
   and All Songs, or browse folders. The index lives on the SD card and only
@@ -37,25 +37,35 @@ Rockchip RKnanoD chip). `GPL-3.0`
 - **USB.** USB storage (read/write the SD card from your PC) and a
   **USB DAC** mode (UAC2, up to 24/192 on Windows 10/11 without a driver).
 - **Resume, shuffle and repeat** (all / one), with settings kept on the SD card.
+- **Playlists.** Make, name, rename and edit M3U / M3U8 playlists on the
+  player (on-screen keyboard), or import them from a PC.
+- **Favourites.** Hold A in Now Playing, or use Quick settings.
+- **Quick settings** (the Start key): favourite, add to playlist, edit the
+  playlist, shuffle, repeat and the play queue, for the track you are on.
+- **Game Boy games.** Put `.gb` ROMs in `Games`; battery saves plus five
+  checkpoints per game, all on the SD card.
 
 ## Format support at a glance
 
 | Format | Status |
 |---|---|
-| MP3 | ✅ |
+| MP3 | ✅ smooth playback needs `codecs/mp3.bin` on the SD card |
 | FLAC (16/24-bit, up to 192 kHz) | ✅ |
 | WAV (PCM 8/16/24/32-bit) | ✅ |
 | AIFF / AIFC (uncompressed) | ✅ new, needs more testing |
 | DSD: DSF / DFF (DSD64, DSD128, DSD256) | ✅ converted to PCM |
-| ALAC (.m4a) | ❌ planned |
-| AAC (.m4a / .aac) | ❌ planned |
-| Ogg Vorbis (.ogg) | ❌ planned |
-| Opus (.opus) | ❌ planned |
+| ALAC (.m4a, 16/24-bit) | ✅ new, needs `codecs/` on the SD card |
+| AAC-LC (.m4a) | ✅ new, needs `codecs/` on the SD card |
+| Ogg Vorbis (.ogg / .oga) | ✅ new, needs `codecs/` on the SD card |
+| Opus (.opus, or Opus in .ogg) | ✅ new, needs `codecs/` on the SD card |
 
 ## Known limitations
 
-- **No ALAC, AAC, Ogg Vorbis or Opus yet.** They need a codec loader and an
-  MP4 demuxer on the decode core, which are planned work.
+- **ALAC, AAC, Vorbis and Opus are loaded from the SD card.** Their decoders
+  live in `/.rechord/codecs/` (copied by the installer). Without that folder
+  those files show an error. They have no album art yet, and switching
+  between two of these formats has a short gap. HE-AAC (AAC+), raw `.aac`
+  files and Vorbis above quality 9 are not supported.
 - **The maximum sample rate is 192 kHz**, the DAC's limit. 352.8 / 384 kHz
   PCM files do not play.
 - **DSD is converted to PCM** at 176.4 or 192 kHz, with -6 dB of headroom.
@@ -70,8 +80,6 @@ Rockchip RKnanoD chip). `GPL-3.0`
   faster with a card reader. USB DAC mode runs at high speed.
 - **Faint background hiss** is audible on sensitive IEMs. A fix is in
   testing.
-- A file opened from **Files** that is not in the library index plays on its
-  own, with no next/previous. Run **Refresh library** after you copy music.
 - **Windows only for the one-click installer.** On Linux and macOS you can
   install by hand; see [Building](docs/ap30/Building.md).
 
@@ -93,7 +101,9 @@ Then:
 3. Double-click **`Install-Aerogel.cmd`** and choose **1. Install or update Aerogel**.
 4. Follow the prompts. The installer explains how to put the player into
    recovery mode and walks you through the one-time Zadig driver setup.
-5. Run option **3. Set up the SD card**, then restart the player.
+5. Finish the last step, **Set up the SD card** (required: Library,
+   playlists, Quick settings, games and the extra decoders live there), then
+   restart the player.
 
 Full guide: **[docs/ap30/Installation.md](docs/ap30/Installation.md)**.
 To go back to stock, run the same installer and choose
@@ -107,7 +117,7 @@ To go back to stock, run the same installer and choose
 | File system | **FAT32 or exFAT**, one partition (MBR). NTFS is not supported |
 | Free space | 8 MB or more for Aerogel's files (`/.rechord`) plus your music |
 | Folders | Any layout, up to 8 folders deep. Paths up to about 200 characters |
-| Needed files | none. `/.rechord/FONT12.BIN` (about 1.5 MB) adds CJK text. Without it the player uses its built-in Latin font |
+| Needed files | `/.rechord/codecs/` (about 290 KB) for ALAC, AAC, Vorbis, Opus and smooth MP3. `/.rechord/FONT12.BIN` (about 1.5 MB) adds CJK text; without it the player uses its built-in Latin font |
 
 More detail: [docs/ap30/SD-Card.md](docs/ap30/SD-Card.md).
 
@@ -137,6 +147,13 @@ original ReChord README is in [docs/RECHORD-README.md](docs/RECHORD-README.md).
   installer uses for maskrom access.
 - **[Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font)** by
   TakWolf (SIL OFL 1.1), the CJK font in `FONT12.BIN`.
+- Decoders loaded from the SD card: Apple's
+  [ALAC](https://github.com/macosforge/alac) decoder (Apache-2.0),
+  [FAAD2](https://github.com/knik0/faad2) (GPL-2.0-or-later),
+  [Tremor](https://gitlab.xiph.org/xiph/tremor) (BSD),
+  [libopus](https://opus-codec.org) (BSD) and
+  [libmad](https://www.underbit.com/products/mad/) (GPL-2.0-or-later) and
+  [Peanut-GB](https://github.com/deltabeard/Peanut-GB) (MIT, Game Boy).
 - Earlier AP30 research: [nkahoang/hidizs-ap30-game-emu](https://github.com/nkahoang/hidizs-ap30-game-emu).
 
 Aerogel is licensed under the **GNU GPL v3.0** ([LICENSE](LICENSE)). It is

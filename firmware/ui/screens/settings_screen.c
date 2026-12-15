@@ -308,10 +308,10 @@ static const setting_group_item_t s_playback_items[] = {
     { 0, 0, GROUP_KEY },
 };
 
+/* No Theme row: the AP30 has one look (ap_ui.c boots the built-in theme). */
 static const setting_group_item_t s_interface_items[] = {
     { "Brightness", "brightness", GROUP_KEY },
     { "Screen off (s)", "screen_off", GROUP_KEY },
-    { "Theme", 0, GROUP_THEME },
     { "Controls", 0, GROUP_CONTROLS },
     { 0, 0, GROUP_KEY },
 };

@@ -42,6 +42,9 @@ PLAYER_SRCS := \
   $(PLAYER_DIR)/codecs/codec_registry.c \
   $(PLAYER_DIR)/codecs/wav.c \
   $(PLAYER_DIR)/codecs/dsd.c \
+  $(PLAYER_DIR)/codecs/m4a.c \
+  $(PLAYER_DIR)/codecs/ogg.c \
+  $(PLAYER_DIR)/mp4_lite.c \
   $(PLAYER_DIR)/codecs/mp3.c \
   $(PLAYER_DIR)/codecs/flac.c \
   $(PLAYER_IPC_IMPL)

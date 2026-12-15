@@ -29,6 +29,7 @@
 #include "services/log.h"
 #include "services/rechord_files.h"
 #include "crash.h"
+#include "apx.h"
 
 #define CRASH_SECTORS (RECHORD_CRASH_BYTES / 512u)
 
@@ -55,6 +56,9 @@ void crash_arm(void)
         if (r != 0)
             log_printf("font: FONT12.BIN not usable (%d), 8x8 font", r);
     }
+#ifdef BOARD_AP30
+    (void)apx_load();                   /* SD-resident features, once */
+#endif
 }
 
 void crash_boot(const char *build)

@@ -79,7 +79,11 @@ MEMORY
        while every build below it boots (verified-good a1c3a9f 0x03049F7C,
        size-neutral 021513b 0x03049F84). Whatever sits at 0x0304A000+ is not
        ours; the linker now refuses to lay .bss into it. */
-    FW_RAM  (rwx) : ORIGIN = 0x03004000, LENGTH = 0x00046000   /* to 0x0304A000 */
+    FW_RAM  (rwx) : ORIGIN = 0x03004000, LENGTH = 0x00042000   /* to 0x03046000 */
+
+    /* FW_EXT: the top 16 KiB of AP RAM runs aerogel.apx, code loaded from the
+       SD card at mount (startup/apx.c). Not part of the flashed image. */
+    FW_EXT  (rwx) : ORIGIN = 0x03046000, LENGTH = 0x00004000   /* to 0x0304A000 */
 }
 
 /* ---- stacks ----------------------------------------------------------- */
@@ -116,8 +120,35 @@ SECTIONS
         *usb_dac_rknanoc.o(.text* .rodata*)   /* polled UAC2 DAC */
         *art_embed.o(.text* .rodata*)         /* cover art (embedded / folder) */
         *jpeg_small.o(.text* .rodata*)
+        /* m4a.o / ogg.o (MP4 / Ogg probes) live in FW_CODE: room for game_ap */
+        *mp4_lite.o(.text* .rodata*)
+        *apx.o(.text* .rodata*)               /* aerogel.apx loader */
+        *quick_screen.o(.text* .rodata*)      /* pushed only when apx_ok() */
         . = ALIGN(4);
     } > FW_CODE2
+
+    /* aerogel.apx (startup/apx.h): listed before .text/.data/.bss so these
+       objects' sections land here. Header first; build.sh extracts .apx. */
+    .apx :
+    {
+        _apx_start = .;
+        KEEP(*(.apx_hdr))
+        *game_ap.o(.text* .rodata* .data*)
+        *library_screen.o(.text* .rodata* .data*)
+        *x_*.o(.text* .rodata* .data*)
+        . = ALIGN(4);
+        _apx_load_end = .;
+    } > FW_EXT
+    .apx_bss (NOLOAD) :
+    {
+        *game_ap.o(.bss* COMMON)
+        *quick_screen.o(.bss* COMMON)
+        *library_screen.o(.bss* COMMON)
+        *x_*.o(.bss* COMMON)
+        . = ALIGN(4);
+        _apx_bss_end = .;
+    } > FW_EXT
+    ASSERT(_apx_start == 0x03046000, "aerogel.apx must start at APX_BASE")
 
     .text : ALIGN(4)   /* not ".text ALIGN(4) :": that would take '.' from .text2 */
     {

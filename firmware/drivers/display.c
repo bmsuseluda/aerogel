@@ -207,20 +207,7 @@ void display_flush_rect(int x0, int y0, int x1, int y1)
         return;   /* empty rect */
     }
 
-    /* CASET: the inclusive column range (full width for a row flush). */
-    panel_io_send_cmd(DCS_CASET);
-    send_u16((uint16_t)(x0 + PANEL_COL_OFFSET));
-    send_u16((uint16_t)(x1 + PANEL_COL_OFFSET));
-
-    /* RASET: the inclusive row range y0..y1, mapped to physical panel
-     * rows by PANEL_ROW_OFFSET (extracted contract: the reference's
-     * flush routine sends row + 35 -- see display.h). */
-    panel_io_send_cmd(DCS_RASET);
-    send_u16((uint16_t)(y0 + PANEL_ROW_OFFSET));
-    send_u16((uint16_t)(y1 + PANEL_ROW_OFFSET));
-
-    /* RAMWR: the pixels, row-major, high byte first (panel_io contract). */
-    panel_io_send_cmd(DCS_RAMWR);
+    display_stream_begin(x0, y0, x1, y1);
     for (y = y0; y <= y1; y++) {
         const uint16_t *row = &display_fb[y][0];
 
@@ -243,6 +230,24 @@ void display_flush_rect(int x0, int y0, int x1, int y1)
             panel_io_send_pixel(row[x]);
         }
     }
+}
+
+void display_stream_begin(int x0, int y0, int x1, int y1)
+{
+    /* CASET: the inclusive column range (full width for a row flush). */
+    panel_io_send_cmd(DCS_CASET);
+    send_u16((uint16_t)(x0 + PANEL_COL_OFFSET));
+    send_u16((uint16_t)(x1 + PANEL_COL_OFFSET));
+
+    /* RASET: the inclusive row range y0..y1, mapped to physical panel
+     * rows by PANEL_ROW_OFFSET (extracted contract: the reference's
+     * flush routine sends row + 35 -- see display.h). */
+    panel_io_send_cmd(DCS_RASET);
+    send_u16((uint16_t)(y0 + PANEL_ROW_OFFSET));
+    send_u16((uint16_t)(y1 + PANEL_ROW_OFFSET));
+
+    /* RAMWR: the pixels, row-major, high byte first (panel_io contract). */
+    panel_io_send_cmd(DCS_RAMWR);
 }
 
 void display_flush_rows(int y0, int y1)

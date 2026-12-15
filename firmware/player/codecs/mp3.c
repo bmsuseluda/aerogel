@@ -29,8 +29,23 @@
  * ReplayGain: ID3v2 TXXX frames via tags_replaygain_id3v2() at open
  * (codec_t.tags), same parser the tests pin.
  */
-#ifndef RECHORD_AP_METADATA_ONLY
+#if defined(MP3_USE_MAD) && !defined(RECHORD_AP_METADATA_ONLY)
+/* MP3 overlay (firmware/ovl/mp3/): fixed-point libmad behind minimp3's API.
+ * It needs MAD_BUFFER_GUARD writable bytes after the feed window. */
+#include "mad_minimp3.h"
+#define MP3_GUARD_BYTES 8
+#elif !defined(RECHORD_AP_METADATA_ONLY)
 #define MINIMP3_IMPLEMENTATION
+#ifdef RECHORD_CORE_B
+/* Core B's stack is ~20 KiB and mp3dec_decode_frame's scratch alone is
+ * ~17 KiB, so it lives in the workbuf after the window and residual
+ * (MP3_SCRATCH_OFF below). */
+#include <stdint.h>
+static uint8_t *s_win;
+/* after the window (2560) and residual (1152 x 2 ch x 2 B), 8-aligned */
+#define MP3_SCRATCH_OFF ((2560 + 1152 * 2 * 2 + 7) & ~7)
+#define MINIMP3_SCRATCH ((mp3dec_scratch_t *)(void *)(s_win + MP3_SCRATCH_OFF))
+#endif
 #include "minimp3/minimp3.h"           /* vendored (codecs/minimp3/) */
 #endif
 
@@ -49,8 +64,18 @@
  * incl. MAX_FREE_FORMAT_FRAME_SIZE payload. */
 #define MP3_WIN_BYTES  2560
 #define MP3_MAX_CH     2
-_Static_assert(MP3_WIN_BYTES + 1152 * MP3_MAX_CH * 2 <= WORKBUF_BYTES,
+#define MP3_AHEAD_BYTES 1600   /* > max frame (1441) + header, see fill_decode */
+#ifndef MP3_GUARD_BYTES
+#define MP3_GUARD_BYTES 0      /* bytes kept free after the window (libmad) */
+#endif
+_Static_assert(MP3_WIN_BYTES + MP3_GUARD_BYTES + 1152 * MP3_MAX_CH * 2 <= WORKBUF_BYTES,
                "mp3 window + residual exceed workbuf");
+#ifdef RECHORD_CORE_B
+_Static_assert(MP3_SCRATCH_OFF >= MP3_WIN_BYTES + 1152 * MP3_MAX_CH * 2,
+               "mp3 scratch overlaps the residual");
+_Static_assert(MP3_SCRATCH_OFF + sizeof(mp3dec_scratch_t) <= WORKBUF_BYTES,
+               "mp3 scratch exceeds workbuf");
+#endif
 
 static uint8_t *s_win;                       /* workbuf (claimed on open) */
 static int      s_win_pos, s_win_len;   /* unconsumed = [pos, len) */
@@ -274,6 +299,29 @@ static int fill_decode(mp3_state_t *st)
                 s_win_eof = 1;         /* short read == EOF for a file */
         }
 
+        /* Keep a whole frame + the next header ahead of the cursor: given a
+         * truncated frame, minimp3 resets its whole state (memset of
+         * mp3dec_t, bit reservoir included), so the next frames decode as
+         * silence or garbage. MPEG-1 Layer III frames are at most 1441
+         * bytes (320 kb/s at 32 kHz). */
+        if (!s_win_eof && s_win_len - s_win_pos < MP3_AHEAD_BYTES) {
+            long r;
+
+            if (s_win_pos > 0) {
+                memmove(s_win, s_win + s_win_pos, (size_t)(s_win_len - s_win_pos));
+                s_win_len -= s_win_pos;
+                s_win_pos = 0;
+            }
+            r = cio_read(st->io, s_win + s_win_len, (long)(MP3_WIN_BYTES - s_win_len));
+            if (r < 0)
+                return CODEC_ERR_IO;
+            if (r == 0)
+                s_win_eof = 1;
+            s_win_len += (int)r;
+            if (s_win_len == 0)
+                return 0;
+        }
+
         {
             mp3dec_frame_info_t fi;
             int got;
@@ -288,6 +336,17 @@ static int fill_decode(mp3_state_t *st)
                 s_res_i = 0;
                 s_res_frames = got;
                 return got;
+            }
+            /* got == 0 with frame_bytes short of the data we gave it: minimp3
+             * consumed that much (junk before a sync, or a whole frame that
+             * gave no samples -- the first frames after the Xing/Info frame,
+             * while the bit reservoir refills). Skip exactly that. Not doing
+             * so re-fed the same frames byte by byte, which broke the
+             * reservoir chain (lost frames) and on Core B took so long per
+             * byte that playback sat at 0:00. */
+            if (fi.frame_bytes > 0 && fi.frame_bytes < s_win_len - s_win_pos) {
+                s_win_pos += fi.frame_bytes;
+                continue;
             }
             /* got == 0: no frame accepted at [pos..len). minimp3 needs
              * frame + NEXT header in-buffer to accept a frame, so a tail
@@ -376,7 +435,7 @@ static int mp3_open(void *vst, const char *path)
     if (workbuf_claim(WORKBUF_OWNER_MP3) == 0)
         return CODEC_ERR_IO;
     s_win = (uint8_t *)workbuf_for(WORKBUF_OWNER_MP3);
-    s_res = (int16_t *)(void *)(s_win + MP3_WIN_BYTES);
+    s_res = (int16_t *)(void *)(s_win + MP3_WIN_BYTES + MP3_GUARD_BYTES);
 
     /* reset the single-track file-statics */
     s_win_pos = s_win_len = 0;

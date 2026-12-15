@@ -285,7 +285,7 @@ function Invoke-Install {
     $state = Get-State $stock $live
     if ((Get-Sha (Get-Range $live)) -eq (Get-Sha $range)) {
         Good "This Aerogel build is already installed. Nothing to write."
-        Show-Restart; return
+        Show-Restart; Offer-SdCard; return
     }
     switch ($state) {
         'stock'   { Say "The player runs stock firmware v1.7.8." }
@@ -302,8 +302,31 @@ function Invoke-Install {
     Write-Sectors $FIRST_LBA $range 'Aerogel'
     Good "Aerogel is installed."
     Show-Restart
+    Offer-SdCard
+}
+
+# The SD card files (fonts, decoders, aerogel.apx) are part of Aerogel and
+# must match the firmware, so an install or update is only finished once they
+# are on the card: this step is not optional.
+function Offer-SdCard {
+    if ($SdDrive -and (Invoke-SdCard)) { return }
     Say ""
-    Say "Next: set up the SD card (menu option 3) if you have not done it yet."
+    Step "Last step: the SD card (required)"
+    Say "Aerogel keeps part of itself on the SD card (Library, playlists, quick"
+    Say "settings, games, decoders). The files must match this firmware."
+    Say "  1. Restart the player as above."
+    Say "  2. Plug it in and choose 'USB storage' on the player"
+    Say "     (or put its microSD card in a card reader)."
+    while ($true) {
+        [void](Read-Host "Press Enter when the card shows up on this PC")
+        $ok = $false
+        try { $ok = Invoke-SdCard } catch { if ("$_" -ne 'aerogel-stop') { Write-Host "Error: $_" -ForegroundColor Red } }
+        if ($ok) {
+            Good "Aerogel is fully installed."
+            return
+        }
+        Warn "The SD card is not set up yet. The install is not finished without it."
+    }
 }
 
 function Invoke-Restore {
@@ -417,14 +440,26 @@ function Invoke-SdCard {
     if ($vol.SizeRemaining -lt 8MB) { Fail "$drive needs at least 8 MB free" }
     $dst = "$drive\.rechord"
     New-Item -ItemType Directory -Force $dst | Out-Null
-    foreach ($f in Get-ChildItem -LiteralPath (Join-Path $src '.rechord') -File) {
-        Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $dst $f.Name) -Force
-        Say "  copied $($f.Name)"
+    # Every file under sd\.rechord, sub-folders included (codecs\*.bin are
+    # the decoders for ALAC / AAC / Vorbis / Opus). Other files already on the
+    # card's .rechord (library, settings) are left alone.
+    $root = (Resolve-Path -LiteralPath (Join-Path $src '.rechord')).Path
+    foreach ($f in Get-ChildItem -LiteralPath $root -File -Recurse) {
+        $rel = $f.FullName.Substring($root.Length).TrimStart('\')
+        $to = Join-Path $dst $rel
+        $dir = Split-Path -Parent $to
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+        Copy-Item -LiteralPath $f.FullName -Destination $to -Force
+        Say "  copied $rel"
     }
-    $music = "$drive\Music"
-    if (-not (Test-Path -LiteralPath $music)) { New-Item -ItemType Directory $music | Out-Null; Say "  created Music folder" }
+    foreach ($name in @('Music', 'Playlists', 'Games')) {
+        $dir = "$drive\$name"
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory $dir | Out-Null; Say "  created $name folder" }
+    }
     Good "SD card ready. Put your music anywhere on the card (Music\ is a good place),"
-    Good "then on the player: Home > More > Refresh library."
+    Good "M3U playlists in Playlists\ and Game Boy games in Games\."
+    Good "Eject the card (or unplug the player): the library updates by itself."
+    return $true
 }
 
 # ---- menu -------------------------------------------------------------------
@@ -445,7 +480,7 @@ function Show-Menu {
             switch -Regex ($c) {
                 '^1$' { Invoke-Install }
                 '^2$' { Invoke-Restore }
-                '^3$' { Invoke-SdCard }
+                '^3$' { [void](Invoke-SdCard) }
                 '^4$' { Invoke-Backup }
                 '^5$' { Invoke-Check }
                 '^6$' { $s = Read-Stock; Invoke-RestoreFull (Slice $s.Bytes 0 ($FW1_SECTORS * 512)) 'stock firmware v1.7.8' }
@@ -471,7 +506,7 @@ try {
         }
         'Backup'        { Invoke-Backup }
         'Check'         { Invoke-Check }
-        'SdCard'        { Invoke-SdCard }
+        'SdCard'        { [void](Invoke-SdCard) }
         'Image'         { Invoke-Image }
     }
 } catch {

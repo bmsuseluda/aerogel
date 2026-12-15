@@ -67,6 +67,9 @@ typedef struct
     long total_samples; /* exact decoder sample count (0 = unknown)         */
     long dsd_rate;      /* DSD source bit rate per channel (DSD64 = 2822400);
                          * 0 = PCM source. The stream itself is PCM.        */
+    int  b_codec;       /* Core B codec id when the extension alone does not
+                         * decide it (player/ovl_abi.h OVL_ID_*); 0 = by
+                         * extension.                                       */
 } codec_format_t;
 
 /* Optional gapless info returned by codec_t::gapless(). NULL == not

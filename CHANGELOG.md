@@ -1,0 +1,66 @@
+# Aerogel changelog
+
+## v1.0.0 (stable), 2026-12-15
+
+First stable release. Update with the installer: **1. Install or update
+Aerogel**, then let it finish **Set up the SD card**. The firmware and the
+SD card files must come from the same release.
+
+### New
+
+- **More formats:** ALAC, AAC-LC, Ogg Vorbis and Opus. Their decoders are
+  loaded from the SD card (`/.rechord/codecs/`).
+- **Smooth MP3:** a fixed-point MP3 decoder (libmad) is loaded from the SD
+  card. The built-in decoder stuttered on 44.1 kHz files.
+- **Game Boy games** (Home → Games, Peanut-GB emulator):
+  - Put `.gb` ROMs in `Games` on the card.
+  - Battery saves are kept on the SD card.
+  - Each game has 5 checkpoints, which you can load and delete.
+  - The Power key opens a pause menu: Resume, Save checkpoint, Load
+    checkpoint, Save and quit, Quit without saving, Restart game. Quitting
+    without saving and restarting ask you to confirm.
+  - Plugging in USB during a game saves a checkpoint and opens the USB
+    screen.
+- **Playlists** (Library → Playlists):
+  - Create, name and rename playlists with an on-screen keyboard.
+  - Add, remove and reorder tracks, and delete playlists.
+  - Import M3U / M3U8 playlists from a PC. Relative and absolute paths,
+    drive letters and `file://` URLs all work.
+  - `.m3u` files also play from Files.
+- **Favourites now save.** Hold A in Now Playing, where the status line
+  shows "Favourite", or use Quick settings. They are listed in
+  Library → Favourites.
+- **Quick settings** on the Start key: Favourite, Add to playlist, the
+  playlist edits, Shuffle, Repeat and Queue, for the track you are on.
+- **Next / previous** now work for tracks opened from Files.
+- **Features loaded from the SD card:** Library, playlists, Quick settings
+  and games load from `/.rechord/aerogel.apx`. This keeps room free in the
+  player's memory.
+- **Installer:** the SD card step is now required. It creates the `Music`,
+  `Playlists` and `Games` folders, and copies the decoders and
+  `aerogel.apx`.
+
+### Changed
+
+- On Home, Games replaces More. Library tools moved to
+  Settings → System (Update index, Rebuild index). The index also updates
+  by itself after USB storage.
+- In Now Playing, A plays or pauses when you let go, so holding A for a
+  favourite no longer pauses the track.
+- The battery gauge now reaches 100%, with a new charge curve and averaged
+  readings.
+- Games: text on the game screens is centred correctly, and `.sav` files
+  are hidden in the Games list.
+
+### Fixed
+
+- Game buttons (A, B, Select, Start) sometimes needed two presses.
+- Leaving a game powered the player off. It now returns to Home.
+- Loading the newest checkpoint from a game's start menu started a new game.
+- Add to playlist did nothing when many screens were open.
+- With the mono theme, pop-up messages and the keyboard cursor were
+  invisible.
+
+## v0.1.0 (experimental), 2026-12-15
+
+First public build: AP30 firmware target, Windows installer and docs.

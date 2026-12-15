@@ -47,6 +47,9 @@
 #ifdef BOARD_AP30
 #include "drivers/wheel_ap30.h"
 #include "ui/screens/home_ap30.h"
+#include "startup/game_ap.h"
+#include "startup/apx.h"
+#include "apx/x_pl.h"
 #include "ui/screens/vol_osd_ap30.h"
 #endif
 #include "player.h"
@@ -65,9 +68,17 @@
 #endif
 
 /* BRNOMT-90: playlist record index -> track path (player_play_list). */
+unsigned char g_pl_queue;            /* the tagged play list is a playlist */
+
 static int media_resolve(uint16_t idx, char *path, int cap)
 {
     media_rec_t rec;
+
+    /* Files browser list of a folder that is not indexed yet, or the
+     * entries of a playlist (aerogel.apx) */
+    if (idx & BROWSER_FOLDER_TAG)
+        return g_pl_queue ? x_pl_resolve(idx, path, cap)
+                          : browser_folder_resolve(idx, path, cap);
 
     /* Reuse an index that is already open (BRNOMT-98): the indices being
      * resolved come from the same query, and re-opening re-streams the whole
@@ -245,6 +256,11 @@ static void usb_storage_entry(void)
  * panel, and the power key aborts. */
 static void open_library(void)
 {
+    if (!apx_ok()) {
+        apx_missing();
+        ui_invalidate_all();
+        return;
+    }
     ui_push_screen(&library_screen);
 }
 
@@ -263,7 +279,7 @@ static int index_progress(uint32_t files, const char *name)
  * a failure leaves the previous index in place. `full` re-reads every file
  * (the repair path); otherwise unchanged records are copied forward and only
  * new/changed files are tag-read. */
-static void index_run(const char *title, int full)
+static void index_run(const char *title, int full, int wait)
 {
     char b[48];
     int r;
@@ -299,17 +315,29 @@ static void index_run(const char *title, int full)
     }
     line(2, b);
     display_flush_rows(0, DISPLAY_H - 1);
-    while (!keys_power() && keys_adc() >= 1000)   /* wait for a key */
-        panel_io_delay_ms(1);
-    while (keys_power() || keys_adc() < 1000)
-        panel_io_delay_ms(1);
+    if (wait) {
+        while (!keys_power() && keys_adc() >= 1000)   /* wait for a key */
+            panel_io_delay_ms(1);
+        while (keys_power() || keys_adc() < 1000)
+            panel_io_delay_ms(1);
+    } else {
+        panel_io_delay_ms(800);       /* readable, then back to the UI */
+    }
     /* A rebuild runs ~1 min: that is not idle time (field report: the
      * screen timed out the moment the result was dismissed). */
     s_idle_ms = s_input_ms = (unsigned)ap_ms();
 }
 
-static void index_update_run(void)  { index_run("Update index", 0); }
-static void index_rebuild_run(void) { index_run("Rebuild index", 1); }
+static void index_update_run(void)  { index_run("Update index", 0, 1); }
+
+/* A blocking screen (a game) ran outside this loop: that time was user
+ * activity, so restart the screen-off and standby windows (field report:
+ * the player switched off right after "Save and quit"). */
+void ap_ui_activity(void)
+{
+    s_idle_ms = s_input_ms = (unsigned)ap_ms();
+}
+static void index_rebuild_run(void) { index_run("Rebuild index", 1, 1); }
 
 /* Root menu row: how many tracks the current index holds. Opening the index is
  * I/O, so the value is cached -- and invalidated after a rebuild, otherwise the
@@ -1138,6 +1166,15 @@ static void usb_session(void)
             usb_storage_card("USB storage ended", r, rd, wr);
             footer_progress("Looking for a firmware update", 0);
             update_prompt();
+            /* The PC wrote to the card: music may have been added, moved or
+             * removed, and the Library and the Files browser's next/prev
+             * lists come from the index. Bring it up to date now (only new
+             * or changed files are read; Power aborts and keeps the old
+             * index). */
+            if (wr > 0) {
+                log_printf("usb: card written, updating the index");
+                index_run("Update index", 0, 0);
+            }
         }
     }
     s_idle_ms = s_input_ms = ap_ms();  /* session = activity (screen timeout) */
@@ -1426,13 +1463,40 @@ static void open_files(void)
 {
     /* Keep the folder restored by the resume boot (and the navigation memory);
      * only establish the BACK clamp. The first open starts at the root. */
-    if (browser_screen_state()->path[0] == '\0')
-        browser_screen_set_root("/");
+    if (browser_screen_state()->path[0] == '\0' ||
+        strncmp(browser_screen_state()->path, GAME_DIR, sizeof GAME_DIR - 1) == 0)
+        browser_screen_set_root("/");      /* not left inside Games */
     else
         browser_screen_set_root_keep_path("/");
     ui_push_screen(&browser_screen);
 }
 static void open_player(void)   { ui_push_screen(&player_screen); }
+
+#ifdef BOARD_AP30
+/* Home "Games": the browser in /SD/Games (a .gb/.gbc there starts the Game
+ * Boy player, game_ap.c). */
+static void open_games(void)
+{
+    if (!apx_ok()) {
+        apx_missing();
+        ui_invalidate_all();
+        return;
+    }
+    uint32_t n = 0, total = 0;
+
+    if (fs_list_dir(GAME_DIR, 0, 0, 0, &n, &total) != 0) {
+        screen("Games");
+        line(1, "Make a folder named Games on the");
+        line(2, "SD card and put .gb files in it.");
+        display_flush_rows(0, DISPLAY_H - 1);
+        panel_io_delay_ms(3000);
+        ui_invalidate_all();
+        return;
+    }
+    browser_screen_set_root(GAME_DIR);
+    ui_push_screen(&browser_screen);
+}
+#endif
 static void open_settings(void) { settings_screen_reload(); ui_push_screen(&settings_screen); }
 
 static const char *keys_text(void)
@@ -1839,19 +1903,26 @@ static const char *vol_status(void)
     return buf;
 }
 
+#ifdef BOARD_AP30
+/* AP30: this list is "More" under the big-row home, which already has Now
+ * Playing, Library, Files and Settings -- only what the home lacks is here.
+ * The home is always up: the AP30 has one look (no theme picker). */
+static const menu_item_t k_root_items[] = {
+    { "USB storage",    NULL, usb_storage_entry },
+    { "Update library", NULL, index_update_run },
+    { "System",         NULL, open_system },
+};
+#else
 static const menu_item_t k_root_items[] = {
     { "Now Playing", NULL, open_player },
     { "Library",     NULL, open_library },
     { "Files",       NULL, open_files },
     { "USB storage", NULL, usb_storage_entry },
-#ifdef BOARD_AP30
-    { "Refresh library", NULL, index_rebuild_run },   /* USB DAC: not yet */
-#else
     { "USB DAC",     NULL, usb_dac_entry },
-#endif
     { "Settings",    NULL, open_settings },
     { "System",      NULL, open_system },
 };
+#endif
 #define ROOT_ITEM_COUNT ((int)(sizeof k_root_items / sizeof k_root_items[0]))
 
 #define RC_BUILD "m9j"
@@ -2247,7 +2318,14 @@ void ap_ui_loop(void)
      * theme would boot with its defaults instead of the saved choices. */
     settings_screen_theme_options_init();
     {
+#ifdef BOARD_AP30
+        /* One look on the AP30: the built-in theme and the big-row home. A
+         * theme id left in rechord.cfg by an older build is ignored, so the
+         * home (and the short More list under it) is always there. */
+        const char *theme_id = "";
+#else
         const char *theme_id = settings_screen_get()->theme;
+#endif
 
         if (theme_pkg_boot(RECHORD_THEMES_DIR, theme_id, "mono") != 0 ||
             (theme_id[0] != '\0' &&
@@ -2314,7 +2392,8 @@ void ap_ui_loop(void)
 #ifdef BOARD_AP30
     {
         static const home_ap30_actions_t act = {
-            open_player, open_library, open_files, open_settings, vol_status,
+            open_player, open_library, open_files, open_settings, open_games,
+            vol_status,
         };
 
         home_ap30_set_actions(&act);
@@ -2495,7 +2574,8 @@ void ap_ui_loop(void)
         /* D-pad left/right: track/seek keys on Now Playing, value steps in
          * a settings list; elsewhere Right = select, Left = nothing. */
         input_set_dpad_raw(ui_top_screen() == &player_screen ||
-                           ui_top_screen() == &settings_group_screen);
+                           ui_top_screen() == &settings_group_screen ||
+                           ui_top_screen() == &x_kb_screen);
         while (input_poll(&ev) > 0) {
             /* All four kinds reach the top screen (BRNOMT-93). Hold drops
              * everything except the chord handled above. */
@@ -2538,8 +2618,12 @@ void ap_ui_loop(void)
                 if (ui_top_screen() == &quick_playlist_screen ||
                     ui_top_screen() == &quick_screen)
                     ui_pop_screen();
-                else
+                else if (apx_ok())
                     (void)ui_push_screen(&quick_screen);
+                else {
+                    apx_missing();
+                    ui_invalidate_all();
+                }
             } else {
                 const ui_screen_t *was = ui_top_screen();
                 unsigned t0 = ap_ms();

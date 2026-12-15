@@ -147,6 +147,8 @@ _Static_assert((IPC_RING_BYTES & IPC_RING_MASK) == 0u, "ring must be pow2");
 #define IPC_C_CLOSE       3u
 #define IPC_C_NEXT        4u   /* gapless track change (BRNOMT-73): same  */
                                /* ARG/GAP/RG as OPEN, but on the LIVE ring */
+#define IPC_C_GAME        5u   /* run the gb overlay (ovl_abi.h): B acks, */
+                               /* then emulates until OVL_GAME_CTL.quit    */
 
 /* B states (IPC_C_BSTATE). */
 #define IPC_BS_IDLE       0u

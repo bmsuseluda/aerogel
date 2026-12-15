@@ -30,6 +30,9 @@
 #include "rg_math.h"
 #include "dsp/eq_bank.h"
 #include "eq_ipc.h"
+#include "ovl_abi.h"
+#include "codec_io.h"
+#include "workbuf.h"
 
 #define CTRL ((volatile uint32_t *)IPC_SHARED_BASE)
 
@@ -100,7 +103,7 @@ static uint32_t        s_eq_gen;
 
 /* PCM post-processing state (mirrors player.c's gapless cursors). */
 static long s_emitted;              /* frames emitted after leading trim */
-static int  s_leading_trimmed = 1;  /* 0 until the encoder delay is dropped */
+static long s_lead_left;             /* encoder-delay frames still to drop */
 static int  s_delay, s_pad;
 static long s_total;                /* exact decoder frame count (0 unknown) */
 
@@ -116,7 +119,7 @@ static void trim_reset(void)
     s_pad = (int)CTRL[IPC_C_GAP_PAD];
     s_total = (long)CTRL[IPC_C_GAP_TOTAL];
     s_emitted = 0;
-    s_leading_trimmed = (s_delay == 0) ? 1 : 0;
+    s_lead_left = s_delay;
 }
 
 static void ring_write(uint32_t off, const void *src, uint32_t n)
@@ -138,8 +141,44 @@ static void ring_write(uint32_t off, const void *src, uint32_t n)
     }
 }
 
+/* ---- codec overlays (player/ovl_abi.h) ----------------------------------- */
+
+static codec_io_t *ovl_io_open(void) { return cio_open(""); }
+
+static const ovl_svc_t k_ovl_svc = { OVL_ABI, ovl_io_open, cio_close, bt_now };
+
+/* Validate the image the AP copied to OVL_BASE and start it. NULL when it is
+ * missing, damaged, built for another ABI or for another codec id. */
+static const codec_t *ovl_start(uint32_t id)
+{
+    const ovl_hdr_t *h = (const ovl_hdr_t *)OVL_BASE;
+    const codec_t *c;
+    uint32_t *p;
+
+    if (workbuf_claim(WORKBUF_OWNER_OVL) != (void *)OVL_BASE)
+        return 0;
+    if (h->magic != OVL_MAGIC || h->abi != OVL_ABI || h->id != id ||
+        h->image_bytes < OVL_HDR_BYTES || h->image_bytes > OVL_BYTES ||
+        h->bss_start < OVL_BASE + OVL_HDR_BYTES || h->bss_end < h->bss_start ||
+        h->bss_end > OVL_BASE + OVL_BYTES ||
+        ovl_crc32((const uint8_t *)OVL_BASE + OVL_HDR_BYTES,
+                  h->image_bytes - OVL_HDR_BYTES) != h->crc32)
+        goto bad;
+    for (p = (uint32_t *)h->bss_start; p < (uint32_t *)h->bss_end; )
+        *p++ = 0u;
+    __asm__ volatile("dsb\n\tisb" ::: "memory");
+    c = h->entry(&k_ovl_svc);
+    if (c != 0)
+        return c;
+bad:
+    workbuf_release(WORKBUF_OWNER_OVL);
+    return 0;
+}
+
 static const codec_t *codec_by_id(uint32_t id)
 {
+    if (id >= OVL_ID_FIRST && id <= OVL_ID_LAST)
+        return ovl_start(id);
     if (id == 1u)
         return &codec_mp3;
     if (id == 2u)
@@ -148,6 +187,8 @@ static const codec_t *codec_by_id(uint32_t id)
         return &codec_dsf;     /* DSF and DFF: dsd.c sniffs the magic */
     return &codec_wav;
 }
+
+static int s_game;                  /* IPC_C_GAME acknowledged, run it */
 
 static void handle_command(void)
 {
@@ -171,10 +212,11 @@ static void handle_command(void)
             s_codec->close(s_cstate);
             s_codec = 0;
         }
+        workbuf_release(WORKBUF_OWNER_OVL);
         for (i = 0; i < sizeof s_cstate; i++)
             ((uint8_t *)s_cstate)[i] = 0;
         s_codec = codec_by_id(CTRL[IPC_C_ARG]);
-        if (s_codec->open(s_cstate, "") == 0) {
+        if (s_codec != 0 && s_codec->open(s_cstate, "") == 0) {
             s_channels = 2;
             if (s_codec->format != 0) {
                 (void)s_codec->format(s_cstate, &f);
@@ -198,6 +240,7 @@ static void handle_command(void)
             CTRL[IPC_C_BSTATE] = IPC_BS_OPEN;
         } else {
             s_codec = 0;
+            workbuf_release(WORKBUF_OWNER_OVL);
             CTRL[IPC_C_BERR] = 1;
             CTRL[IPC_C_BSTATE] = IPC_BS_ERROR;
         }
@@ -207,15 +250,26 @@ static void handle_command(void)
         if (s_codec != 0) {
             (void)s_codec->seek(s_cstate, (long)CTRL[IPC_C_ARG]);
             trim_reset();               /* audible stream repositioned */
+            s_lead_left = 0;            /* the delay is at the start only */
             eq_bank_reset(&s_eq);
             CTRL[IPC_C_BEOF] = 0;
         }
+        break;
+    case IPC_C_GAME:            /* B runs the game after the ack (main loop) */
+        if (s_codec != 0) {
+            s_codec->close(s_cstate);
+            s_codec = 0;
+        }
+        workbuf_release(WORKBUF_OWNER_OVL);
+        CTRL[IPC_C_BSTATE] = IPC_BS_IDLE;
+        s_game = 1;
         break;
     case IPC_C_CLOSE:
         if (s_codec != 0) {
             s_codec->close(s_cstate);
             s_codec = 0;
         }
+        workbuf_release(WORKBUF_OWNER_OVL);
         CTRL[IPC_C_BSTATE] = IPC_BS_IDLE;
         break;
     default:
@@ -259,16 +313,20 @@ static void decode_round_inner(void)
 
     /* Gapless: drop the encoder-delay samples at the very start. */
     {
-        int lead = s_leading_trimmed ? 0 : s_delay;
+        long lead = s_lead_left;
 
         if (lead > 0) {
-            if (lead >= got)
+            /* The delay can span batches (LAME's 1105 > CHUNK_FRAMES):
+             * count it down, or every batch is dropped as "delay". */
+            if (lead >= got) {
+                s_lead_left -= got;
                 return;               /* whole batch was delay: drop it */
-            memmove(s_pcm, s_pcm + (long)lead * s_channels,
+            }
+            memmove(s_pcm, s_pcm + lead * s_channels,
                     (size_t)((long)(got - lead) * s_channels) *
                         sizeof(int32_t));
-            got -= lead;
-            s_leading_trimmed = 1;
+            got -= (int)lead;
+            s_lead_left = 0;
         }
     }
 
@@ -398,6 +456,14 @@ void bb_reset(void)
      * waits at most that one tick. */
     for (;;) {
         handle_command();
+        if (s_game) {
+            /* The gb overlay's entry runs the game until the AP sets quit
+             * in its control block, then returns NULL (ovl_start releases
+             * the work buffer). */
+            s_game = 0;
+            (void)ovl_start(OVL_ID_GB);
+            continue;
+        }
 
         s_did_decode = 0;
         if (CTRL[IPC_SH_STATE] == IPC_SH_RUN)

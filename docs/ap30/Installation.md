@@ -114,26 +114,33 @@ The installer then:
    recovery mode.
 3. Press **Power**. Aerogel boots.
 
-## Step 7: SD card
+## Step 7: SD card (required)
 
-Run the installer again and choose **3. Set up the SD card**. It copies
-`/.rechord/FONT12.BIN` (the CJK font) and creates a `Music` folder. You
-can use a card reader, or switch on the player, plug it in and choose
-**USB storage**.
+The installer runs this straight after flashing and does not finish until the
+card is done. Restart the player, plug it in and choose **USB storage** on it
+(or put the card in a card reader), press Enter and pick the card. It copies
+`/.rechord/aerogel.apx` (Library, playlists, Quick settings and games run from
+it), `/.rechord/codecs/` (the ALAC, AAC, Vorbis, Opus and MP3 decoders and the
+Game Boy player) and `/.rechord/FONT12.BIN` (the CJK font), and creates
+`Music`, `Playlists` and `Games` folders.
 
-Then copy your music and, on the player, choose **Home → More → Refresh
-library**.
+`aerogel.apx` must come from the same release as the firmware. A missing or
+mismatched one makes Library, playlists, Quick settings and games show
+"Needs the SD card files"; **3. Set up the SD card** fixes it.
+
+Then copy your music over USB storage; the library updates by itself when
+you unplug. (After copying with a card reader: **Settings → System → Update
+index**.)
 
 Doing it by hand works too: copy the `sd\.rechord` folder from the zip to the
 root of the card. See [SD card](SD-Card.md).
 
 ## Updating Aerogel
 
-Download the new release, then repeat steps 2, 3, 5 and 6. The driver step is
-not needed again. The installer recognises any earlier Aerogel build and
-replaces it. Settings, the library index and your music on the SD card stay
-as they are. If a release says new formats were added, run **Refresh
-library** afterwards.
+Download the new release, then repeat steps 2, 3, 5, 6 and 7 (the installer
+leads through 7 by itself). The driver step is not needed again. The
+installer recognises any earlier Aerogel build and replaces it. Settings, the
+library index, playlists, saves and your music on the card stay as they are.
 
 ## Command-line use
 

@@ -6,9 +6,9 @@
  * Select opens. Same inversion focus as every other list. Drawn with the
  * plain display calls only, so it costs no more than the classic menu.
  *
- * Stack: [classic root list, home]. "More" pops home to reveal the classic
- * list (USB storage, System, ...); BACK on that list brings home back
- * (ap_ui.c, the depth-0 check).
+ * Stack: [classic root list, home]. The classic list is not reachable from
+ * here any more: USB storage comes up when the cable is plugged in, and
+ * System (index, diagnostics) is in Settings.
  */
 #include <string.h>
 
@@ -28,11 +28,11 @@ static home_ap30_actions_t s_act;
 static int s_cursor;
 
 static const char *const k_label[HOME_ROWS] = {
-    "Now Playing", "Library", "Files", "Settings", "More",
+    "Now Playing", "Library", "Files", "Settings", "Games",
 };
 static const char *const k_caption[HOME_ROWS] = {
     0, "Artists, albums, songs", "Browse folders",
-    "Sound, display", "USB, system info",
+    "Sound, display, system", "Game Boy (Games folder)",
 };
 
 void home_ap30_set_actions(const home_ap30_actions_t *a)
@@ -112,7 +112,7 @@ static void run(int i)
     case 1: fn = s_act.library;     break;
     case 2: fn = s_act.files;       break;
     case 3: fn = s_act.settings;    break;
-    case 4: ui_pop_screen(); return;   /* reveal the classic list */
+    case 4: fn = s_act.games;       break;
     }
     if (fn)
         fn();

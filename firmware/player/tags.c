@@ -804,6 +804,29 @@ static int flac_read_vorbis(codec_io_t *io, codec_meta_t *meta,
     return flags;
 }
 
+#ifdef RECHORD_AP_BUILD
+/* MP4 and Ogg tags come from the AP probe codecs (codecs/m4a.c, ogg.c). */
+extern const codec_t codec_m4a, codec_ogg;
+
+static int probe_meta(const codec_t *c, const char *path, codec_meta_t *meta,
+                      codec_replaygain_t *rg)
+{
+    static uint8_t st[1024] __attribute__((aligned(8)));
+    int flags = 0;
+
+    if (c->state_size > (int)sizeof st || c->open(st, path) != 0)
+        return 0;
+    if (meta && c->meta && c->meta(st, meta) == 0 &&
+        (meta->title[0] || meta->artist[0] || meta->album[0]))
+        flags |= TAG_HAVE_META;
+    if (rg && c->tags && c->tags(st, rg) == 0 &&
+        (rg->track_gain_tenth_db || rg->album_gain_tenth_db))
+        flags |= TAG_HAVE_RG;
+    c->close(st);
+    return flags;
+}
+#endif
+
 int tags_read_file(const char *path, codec_meta_t *meta, codec_replaygain_t *rg)
 {
     codec_io_t *io;
@@ -825,6 +848,12 @@ int tags_read_file(const char *path, codec_meta_t *meta, codec_replaygain_t *rg)
     if (dot == 0 || dot[1] == '\0')
         return 0;
 
+#ifdef RECHORD_AP_BUILD
+    if (ext_is(dot + 1, "m4a"))
+        return probe_meta(&codec_m4a, path, meta, rg);
+    if (ext_is(dot + 1, "ogg") || ext_is(dot + 1, "oga") || ext_is(dot + 1, "opus"))
+        return probe_meta(&codec_ogg, path, meta, rg);
+#endif
     if (!ext_is(dot + 1, "mp3") && !ext_is(dot + 1, "flac") &&
         !ext_is(dot + 1, "dsf") && !ext_is(dot + 1, "dff") &&
         !ext_is(dot + 1, "aiff") && !ext_is(dot + 1, "aif"))

@@ -60,7 +60,11 @@ uint32_t Main(void)
     /* Boot card: title bar + version, then one row per bring-up step. Row 1
      * keeps the splash subtitle; the steps start at row 2. */
     ap_boot_splash();
+#ifndef BOARD_AP30
     ap_boot_step(2, "Theme", th->name, 33);
+#else
+    (void)th;                                  /* AP30: one look, no row */
+#endif
 
 #if AP_MEM_PROBE
     /* 0x0304AE64 loader-data window probe result. */

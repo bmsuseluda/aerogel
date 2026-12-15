@@ -6,6 +6,11 @@
 #     aerogel_ap30.bin  aerogel_ap30.bin.sha256  Aerogel module 0 (GPL-3.0)
 #     rkdeveloptool/                              patched rkdeveloptool (GPL-2.0) + DLLs
 #     sd/.rechord/FONT12.BIN  FONT12-OFL.txt      SD card files
+#     sd/.rechord/aerogel.apx                     features loaded from the card
+#                                                 (Library, playlists, quick
+#                                                 settings, games); must match
+#                                                 aerogel_ap30.bin
+#     sd/.rechord/codecs/*.bin                    ALAC/AAC/Vorbis/Opus/MP3 decoders, Game Boy
 #     README.txt  LICENSE.txt
 #
 # Inputs (environment):
@@ -19,7 +24,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 NAME="aerogel-ap30-$VERSION"
 D="$ROOT/dist/$NAME"
 rm -rf "$D" "$ROOT/dist/$NAME.zip"
-mkdir -p "$D/rkdeveloptool" "$D/sd/.rechord"
+mkdir -p "$D/rkdeveloptool" "$D/sd/.rechord/codecs"
 
 cp "$ROOT/ap30/installer/Install-Aerogel.cmd" "$ROOT/ap30/installer/Install-Aerogel.ps1" "$D/"
 cp "$ROOT/build/ap30/aerogel_ap30.bin" "$ROOT/build/ap30/aerogel_ap30.bin.sha256" "$D/"
@@ -27,6 +32,11 @@ cp "$RKDEV_DIR"/rkdeveloptool.exe "$RKDEV_DIR"/*.dll "$D/rkdeveloptool/"
 cp "$ROOT/ap30/installer/RKDEVELOPTOOL.txt" "$D/rkdeveloptool/README.txt"
 cp "$FONT12" "$D/sd/.rechord/FONT12.BIN"
 cp "$ROOT/ap30/sd/FONT12-OFL.txt" "$D/sd/.rechord/FONT12-OFL.txt"
+cp "$ROOT/build/ap30/aerogel.apx" "$D/sd/.rechord/aerogel.apx"
+for c in alac aac vorbis opus mp3 gb; do
+    cp "$ROOT/build/ap30/codecs/$c.bin" "$D/sd/.rechord/codecs/"
+done
+cp "$ROOT/ap30/sd/CODECS-LICENSES.txt" "$D/sd/.rechord/codecs/LICENSES.txt"
 cp "$ROOT/ap30/installer/README.txt" "$D/README.txt"
 cp "$ROOT/LICENSE" "$D/LICENSE.txt"
 # Windows line endings for the files people open in Notepad / cmd.

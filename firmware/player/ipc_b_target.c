@@ -24,6 +24,9 @@
 #include "rknano_i2s.h"
 #include "drivers/core_b.h"
 #include "log.h"
+#include "ovl_abi.h"
+#include "fs.h"
+#include "rechord_files.h"
 
 #define CTRL ((volatile uint32_t *)IPC_SHARED_BASE)
 
@@ -260,6 +263,87 @@ static uint32_t codec_id_for(const char *path)
         ((((dot[2] | 32) == 's') && ((dot[3] | 32) == 'f')) ||
          (((dot[2] | 32) == 'f') && ((dot[3] | 32) == 'f'))))
         return 3;                 /* DSF / DFF (codecs/dsd.c) */
+    if (strlen(dot) == 5u && (dot[1] | 32) == 'o' && (dot[2] | 32) == 'p' &&
+        (dot[3] | 32) == 'u' && (dot[4] | 32) == 's')
+        return OVL_ID_OPUS;
+    return 0;
+}
+
+/* ---- Core B codec overlays (player/ovl_abi.h) ------------------------------
+ * The overlay id loaded at OVL_BASE right now (0 = none). Any resident OPEN
+ * (MP3/FLAC/DSD use the same RAM) invalidates it. */
+static uint32_t s_ovl_loaded;
+
+/* MP3 decodes with the libmad overlay (mp3.bin) when the SD card has it: the
+ * resident minimp3 is float and too slow on Core B (stutters). Set once the
+ * overlay failed to load; MP3 then uses the resident decoder until reboot. */
+static int s_mp3_ovl_missing;
+
+static uint32_t b_codec_of(const char *path, int b_codec)
+{
+    uint32_t id = b_codec > 0 ? (uint32_t)b_codec : codec_id_for(path);
+
+    if (id == 1u && !s_mp3_ovl_missing)
+        id = OVL_ID_MP3;
+    return id;
+}
+
+/* Copy /.rechord/codecs/<name>.bin to OVL_BASE. Core B must be idle. */
+static int ovl_load(uint32_t id)
+{
+    char path[64];
+    const char *name = ovl_name(id);
+    fs_file_t *f;
+    long n, total = 0;
+    uint8_t *dst = (uint8_t *)OVL_BASE;
+
+    if (name == 0)
+        return -1;
+    {
+        static const char dir[] = RECHORD_DIR "/codecs/";
+        size_t d = sizeof dir - 1u, k = strlen(name);
+
+        memcpy(path, dir, d);
+        memcpy(path + d, name, k);
+        memcpy(path + d + k, ".bin", 5);
+    }
+    f = fs_open_read(path);
+    if (f == 0) {
+        log_name("ipc: codec file missing", path);
+        return -1;
+    }
+    while (total < (long)OVL_BYTES &&
+           (n = fs_read(f, dst + total, (unsigned long)(OVL_BYTES - (uint32_t)total))) > 0)
+        total += n;
+    fs_close(f);
+    if (total < (long)OVL_HDR_BYTES || ((const ovl_hdr_t *)OVL_BASE)->magic != OVL_MAGIC ||
+        ((const ovl_hdr_t *)OVL_BASE)->image_bytes != (uint32_t)total) {
+        log_name("ipc: codec file bad", path);
+        return -1;
+    }
+    log_printf("ipc: codec %s loaded, %ld bytes", name, total);
+    return 0;
+}
+
+/* Before an OPEN with codec `id`: make sure its overlay is in place. Closes
+ * B's current codec first (it may be using that RAM). */
+static uint32_t cmd_start(uint32_t cmd);
+static int b_wait_ack(uint32_t seq, unsigned long budget_ms);
+
+static int ovl_prepare(uint32_t id)
+{
+    if (id < OVL_ID_FIRST || id > OVL_ID_LAST) {
+        s_ovl_loaded = 0;                /* a resident codec takes the RAM */
+        return 0;
+    }
+    if (s_ovl_loaded == id)
+        return 0;
+    s_ovl_loaded = 0;
+    if (b_wait_ack(cmd_start(IPC_C_CLOSE), 300UL) != 0)
+        return -1;
+    if (ovl_load(id) != 0)
+        return -1;
+    s_ovl_loaded = id;
     return 0;
 }
 
@@ -384,13 +468,66 @@ static void publish_prescan(void)
     sh_set(IPC_C_PRE_VALID, s_prescan_valid ? 1u : 0u);
 }
 
-/* Hard start: A opens the track into ring 0, then asks B to open it. */
-static int b_handoff(const char *path)
+/* ---- Game Boy (player/ovl_abi.h OVL_ID_GB) -------------------------------- */
+int ipc_b_game_start(const char *rom)
 {
+    ovl_game_ctl_t *c = (ovl_game_ctl_t *)OVL_GAME_CTL;
     uint32_t seq;
+
+    /* Power save stops Core B a few seconds after playback stops (field log:
+     * "power: core B off", then the CLOSE below was never acknowledged). */
+    if (b_ensure_core() != 0)
+        return -1;
+    if (b_wait_ack(cmd_start(IPC_C_CLOSE), 300UL) != 0)
+        return -1;
+    s_ovl_loaded = 0;                   /* the game takes the overlay RAM */
+    bfs_close();
+    if (ovl_load(OVL_ID_GB) != 0)
+        return -2;
+    memset((void *)c, 0, sizeof *c);
+    c->state = 0xFFFFFFFFu;             /* "not started": B sets GAME_ST_BOOT */
+    if (bfs_open(rom) != 0)
+        return -3;
+    sh_set(IPC_C_RING, 0);
+    dmb();
+    seq = cmd_start(IPC_C_GAME);
+    if (b_wait_ack(seq, 500UL) != 0) {
+        bfs_close();
+        return -1;
+    }
+    return 0;
+}
+
+void ipc_b_game_stop(void)
+{
+    ovl_game_ctl_t *c = (ovl_game_ctl_t *)OVL_GAME_CTL;
+    unsigned long t0 = log_now_ms();
+
+    c->quit = 1u;
+    dmb();
+    while (c->state != GAME_ST_DONE && c->state != GAME_ST_ERROR &&
+           c->state != 0xFFFFFFFFu && log_now_ms() - t0 < 1500UL)
+        bfs_poll();
+    bfs_close();
+    s_ovl_loaded = 0;
+}
+
+/* Hard start: A opens the track into ring 0, then asks B to open it. */
+static int b_handoff(const char *path, int b_codec)
+{
+    uint32_t seq, id = b_codec_of(path, b_codec);
 
     if (path == 0)
         return -1;
+    if (id == OVL_ID_MP3 && ovl_prepare(id) != 0) {
+        log_printf("ipc: mp3 overlay unavailable, resident decoder");
+        s_mp3_ovl_missing = 1;
+        id = 1u;
+    }
+    if (ovl_prepare(id) != 0) {
+        log_name("ipc: no codec for", path);
+        return -1;
+    }
     if (bfs_open(path) != 0) {
         /* Never send an OPEN for a ring with no file behind it: B would wait
          * on an OPEN flag that never comes. Name the track so a field log
@@ -402,7 +539,7 @@ static int b_handoff(const char *path)
 
     sh_set(IPC_C_RING, 0);
     publish_prescan();
-    CTRL[IPC_C_ARG] = codec_id_for(path);
+    CTRL[IPC_C_ARG] = id;
     dmb();
     seq = cmd_start(IPC_C_OPEN);
     if (b_cmd_wait(seq) != 0) {
@@ -415,7 +552,7 @@ static int b_handoff(const char *path)
 /* Gapless boundary: the AP has already promoted the pre-opened ring (next
  * file in RAM), so B only reopens its codec reading that ring. No bfs_open:
  * the SD open was paid at pre-open time. */
-static int b_next_cmd(const char *path, uint32_t ring)
+static int b_next_cmd(const char *path, uint32_t ring, uint32_t id)
 {
     uint32_t seq;
 
@@ -423,7 +560,9 @@ static int b_next_cmd(const char *path, uint32_t ring)
         return -1;
     sh_set(IPC_C_RING, ring);
     publish_prescan();
-    CTRL[IPC_C_ARG] = codec_id_for(path);
+    if (id < OVL_ID_FIRST)
+        s_ovl_loaded = 0;                /* the resident codec takes the RAM */
+    CTRL[IPC_C_ARG] = id;
     dmb();
     seq = cmd_start(IPC_C_NEXT);
     return b_cmd_wait(seq);
@@ -462,6 +601,7 @@ int ipc_b_init(void)
     s_preload_valid = 0;
     s_preload_hash = 0;
     g_eq_valid = 0;
+    s_ovl_loaded = 0;
     audio_output_clear_played();
     return 0;
 }
@@ -492,7 +632,7 @@ int ipc_b_preload(const ipc_b_track_t *track)
 
     s_preload_valid = 0;
     s_b_decodes = 0;
-    if (b_handoff(track->path) != 0) {
+    if (b_handoff(track->path, track->b_codec) != 0) {
         log_printf("ipc: preload failed");
         return -1;
     }
@@ -565,7 +705,7 @@ int ipc_b_start(const ipc_b_track_t *track, int fade_in)
 
     if (preloaded) {
         log_printf("ipc: preloaded");
-    } else if (b_handoff(track->path) == 0) {
+    } else if (b_handoff(track->path, track->b_codec) == 0) {
         s_b_decodes = 1;
     }
 #ifdef RECHORD_AP_METADATA_ONLY
@@ -933,6 +1073,16 @@ int ipc_b_next(const ipc_b_track_t *track)
      * take the hard path (never play the wrong file because the list changed).
      * Deliberately NO ipc_b_stop/flush and NO audio_output_configure: the PCM
      * ring cursors, the frames counter and the DAC/serializer stay live. */
+    {
+        uint32_t id = b_codec_of(track->path, track->b_codec);
+
+        /* An overlay that is not the loaded one cannot be swapped in while
+         * the current track still decodes from that RAM: hard path. */
+        if (id >= OVL_ID_FIRST && id != s_ovl_loaded) {
+            log_printf("ipc: next rejected (codec %u not loaded)", (unsigned)id);
+            return -1;
+        }
+    }
     if (!bfs_preopen_ready(track->path)) {
         log_printf("ipc: next rejected (no matching preopen)");
         /* Name what was pre-opened: "rejected" alone cannot tell a list
@@ -952,7 +1102,7 @@ int ipc_b_next(const ipc_b_track_t *track)
     sh_set(IPC_C_GAP_PAD, (uint32_t)track->gapless_padding);
     sh_set(IPC_C_GAP_TOTAL, (uint32_t)track->total_samples);
     eq_publish_cached();
-    if (b_next_cmd(track->path, (uint32_t)ring) != 0) {
+    if (b_next_cmd(track->path, (uint32_t)ring, b_codec_of(track->path, track->b_codec)) != 0) {
         log_printf("ipc: next failed ack");
         return -1;              /* B did not ACK: caller falls back to hard */
     }

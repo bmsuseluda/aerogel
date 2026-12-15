@@ -1,0 +1,14 @@
+libmad 0.15.1b (https://www.underbit.com/products/mad/), GPL-2.0-or-later
+(see COPYING, COPYRIGHT, CREDITS). Release tarball libmad-0.15.1b.tar.gz,
+sha256 bbfac3ed6bfbc2823d3775ebb931087371e142bb0e9bb1bee51a76a6e0078690.
+Only the decoder core is vendored (bit, fixed, frame, huffman, layer12,
+layer3, stream, synth, timer + their tables); no decoder.c, version.c or
+the ARM-mode imdct_l_arm.S.
+
+Aerogel additions: config.h (hand-written, replaces configure).
+Modified (marked "Aerogel:"): fixed.h -- under __thumb__, MAD_F_MLN negates
+in C, because Thumb-2 has no RSC. The rest of FPM_ARM (smull/smlal/adc)
+assembles as Thumb-2 unchanged.
+
+Known: the upstream release has no fixes for CVE-2017-8372/8373/8374
+(crafted-file overflows); the overlay only runs on the player's own files.

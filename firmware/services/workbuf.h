@@ -37,6 +37,7 @@
 #define WORKBUF_OWNER_MP3   2u
 #define WORKBUF_OWNER_FWUPD 3u
 #define WORKBUF_OWNER_DSD   4u
+#define WORKBUF_OWNER_OVL   5u   /* Core B codec overlay (player/ovl_abi.h) */
 
 /* Take the region for `owner` (the owner id, not NONE). Returns its base
  * address, or NULL when another owner holds it. Re-claiming by the current

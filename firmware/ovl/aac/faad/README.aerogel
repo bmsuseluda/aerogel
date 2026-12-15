@@ -1,0 +1,9 @@
+FAAD2 (https://github.com/knik0/faad2), commit a335040022e14ff9b6c54bbd459590d4c7edffe8,
+GPL-2.0-or-later (see COPYING). Only the AAC-LC fixed-point decoder sources are
+vendored (no SBR/PS/DRM/LTP/MAIN/SSR/ER); built with FIXED_POINT LC_ONLY_DECODER
+DISABLE_SBR for the Aerogel AAC overlay. Modified (marked "Aerogel:"): the large per-call buffers in syntax.c
+(single_lfe_channel_element, channel_pair_element: one shared element and
+spectrum buffer), specrec.c
+(reconstruct_single_channel, reconstruct_channel_pair), filtbank.c
+(ifilter_bank) and mdct.c (faad_imdct) are static instead of on the stack,
+which on Core B is only ~20 KiB. The decoder is single-instance there.

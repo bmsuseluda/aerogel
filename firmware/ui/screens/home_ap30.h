@@ -8,6 +8,7 @@ typedef struct {
     void (*library)(void);
     void (*files)(void);
     void (*settings)(void);
+    void (*games)(void);
     const char *(*status)(void);   /* right side of the status strip */
 } home_ap30_actions_t;
 

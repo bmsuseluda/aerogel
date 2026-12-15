@@ -5,7 +5,7 @@
 # Run in an MSYS2 UCRT64 shell (Windows) or any Linux/macOS shell with
 # arm-none-eabi-gcc and python3 on PATH:
 #
-#   ap30/tools/build.sh            # build + bin
+#   ap30/tools/build.sh            # build + bin + codec overlays
 #   ap30/tools/build.sh clean
 #
 # PYTHON can point at a specific interpreter (default: python3, then python).
@@ -28,6 +28,27 @@ make PYTHON="$PY" BOARD=ap30 CFW_BUILD_DIR="$OUT" "$OUT/rechord_ap.elf"
 arm-none-eabi-objcopy -O binary -j .vectors -j .text -j .data -j .text2 \
     "$OUT/rechord_ap.elf" "$OUT/aerogel_ap30.bin"
 
+# aerogel.apx (firmware/startup/apx.h): the FW_EXT code for the SD card.
+# Its CRC goes into the file's header and into the main image's
+# apx_expect_crc, so the player only runs the matching file.
+arm-none-eabi-objcopy -O binary -j .apx "$OUT/rechord_ap.elf" "$OUT/aerogel.apx"
+addr=$(arm-none-eabi-nm "$OUT/rechord_ap.elf" | awk '$3 == "apx_expect_crc" {print $1}')
+"$PY" - "$OUT/aerogel.apx" "$OUT/aerogel_ap30.bin" "$addr" <<'PYEOF'
+import struct, sys, zlib
+apx, img, addr = sys.argv[1], sys.argv[2], int(sys.argv[3], 16)
+a = bytearray(open(apx, 'rb').read())
+assert struct.unpack_from('<I', a, 0)[0] == 0x58504141, 'apx header'
+crc = zlib.crc32(bytes(a[16:])) & 0xFFFFFFFF
+struct.pack_into('<I', a, 12, crc)
+open(apx, 'wb').write(a)
+b = bytearray(open(img, 'rb').read())
+off = addr - 0x03050000
+assert 0 <= off <= len(b) - 4 and struct.unpack_from('<I', b, off)[0] == 0
+struct.pack_into('<I', b, off, crc)
+open(img, 'wb').write(b)
+print('aerogel.apx: %d bytes, crc %08x' % (len(a), crc))
+PYEOF
+
 size=$(wc -c < "$OUT/aerogel_ap30.bin")
 if [ "$size" -gt $((0x38000)) ]; then
     echo "aerogel_ap30.bin is $size bytes: larger than the 0x38000 code window" >&2
@@ -40,3 +61,8 @@ if [ "$first" != "03004000" ]; then
 fi
 ( cd "$OUT" && sha256sum aerogel_ap30.bin > aerogel_ap30.bin.sha256 )
 echo "$OUT/aerogel_ap30.bin: $size bytes, $(cut -d' ' -f1 "$OUT/aerogel_ap30.bin.sha256")"
+
+# Core B decoder overlays for the SD card (/.rechord/codecs/*.bin):
+# ALAC, AAC, Vorbis, Opus.
+make PYTHON="$PY" BOARD=ap30 CFW_BUILD_DIR="$OUT" codecs
+ls -l "$OUT"/codecs/*.bin

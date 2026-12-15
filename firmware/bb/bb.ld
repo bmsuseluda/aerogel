@@ -33,6 +33,15 @@ SECTIONS
         . = ALIGN(4);
     } > BCODE
 
+    /* The decode work buffer first, at a fixed address: codec overlays
+     * (player/ovl_abi.h OVL_BASE) are linked to run from it. */
+    .workbuf (NOLOAD) : ALIGN(8)
+    {
+        _bb_workbuf = .;
+        KEEP(*(.workbuf))
+    } > BB_RAM
+    ASSERT(_bb_workbuf == 0x01031000, "workbuf must start at OVL_BASE")
+
     .data : ALIGN(4)
     {
         _bb_data_start = .;

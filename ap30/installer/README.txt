@@ -21,17 +21,21 @@ QUICK START (Windows 10/11)
      (https://zadig.akeo.ie, Options > List All Devices, device 2207 262D).
 4. When it says "Written and verified": unplug, hold POWER 10-15 s,
    then press POWER.
-5. Run the installer again, choose
-      3. Set up the SD card
-   copy your music to the card, then on the player:
-      Home > More > Refresh library
+5. The installer then sets up the SD card (required, part of Aerogel):
+   plug the player in, choose "USB storage" on it (or use a card reader),
+   press Enter and pick the card.
+6. Copy your music to the card (Music\), playlists to Playlists\ and
+   Game Boy games to Games\. Eject: the library updates by itself.
 
 
 SD CARD
 -------
 microSD formatted FAT32 or exFAT (NTFS is not supported), one partition,
 at least 8 MB free for Aerogel's /.rechord folder.
-sd\.rechord\FONT12.BIN adds Chinese/Japanese/Korean text (optional).
+The installer copies sd\.rechord\ to the card: aerogel.apx (Library,
+playlists, quick settings, games), the decoders and the CJK font. They must
+come from the same release as the firmware, so every update copies them
+again.
 
 
 GOING BACK TO STOCK
@@ -44,8 +48,9 @@ Keep those files.
 
 SUPPORTED FORMATS
 -----------------
-MP3, FLAC (up to 24/192), WAV, AIFF, DSD (DSF/DFF: DSD64/128/256, played as PCM).
-Not yet: ALAC, AAC, Ogg Vorbis, Opus. Maximum sample rate 192 kHz.
+MP3, FLAC (up to 24/192), WAV, AIFF, ALAC, AAC, Ogg Vorbis, Opus,
+DSD (DSF/DFF: DSD64/128/256, played as PCM). Maximum sample rate 192 kHz.
+Playlists: M3U / M3U8. Game Boy games: .gb.
 
 
 FILES

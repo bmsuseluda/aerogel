@@ -37,6 +37,9 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
 
 #ifdef __cplusplus
 }
+#ifdef MINIMP3_SCRATCH
+#undef scratch
+#endif
 #endif /* __cplusplus */
 
 #endif /* MINIMP3_H */
@@ -1715,7 +1718,14 @@ int mp3dec_decode_frame(mp3dec_t *dec, const uint8_t *mp3, int mp3_bytes, mp3d_s
     int i = 0, igr, frame_size = 0, success = 1;
     const uint8_t *hdr;
     bs_t bs_frame[1];
+#ifdef MINIMP3_SCRATCH
+    /* ReChord/Aerogel: the ~17 KiB scratch from a caller-given buffer
+     * instead of the stack (Core B's stack is ~20 KiB). */
+    mp3dec_scratch_t *const scratch_p = (MINIMP3_SCRATCH);
+#define scratch (*scratch_p)
+#else
     mp3dec_scratch_t scratch;
+#endif
 
     if (mp3_bytes > 4 && dec->header[0] == 0xff && hdr_compare(dec->header, mp3))
     {

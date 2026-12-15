@@ -33,10 +33,16 @@ SD card
 ├── .rechord/             Aerogel's folder (created on first boot)
 │   ├── FONT12.BIN        optional CJK font (from the release zip)
 │   ├── FONT12-OFL.txt    its license
+│   ├── aerogel.apx       Library, playlists, quick settings, games (from the release zip)
+│   ├── codecs/           ALAC, AAC, Vorbis, Opus, MP3 decoders, Game Boy (from the release zip)
+│   │   ├── alac.bin  aac.bin  vorbis.bin  opus.bin  mp3.bin  gb.bin
+│   │   └── LICENSES.txt
 │   ├── rechord.cfg       settings            (written by the player)
 │   ├── state             resume position     (written by the player)
 │   ├── INDEX.A, INDEX.B  library index       (written by the player)
 │   └── LOG               diagnostic log      (written by the player)
+├── Playlists/            M3U / M3U8 playlists
+├── Games/                Game Boy ROMs (.gb)
 └── Music/
     └── Artist/
         └── Album/
@@ -59,11 +65,14 @@ Limits:
 ## Setting up the card
 
 The easiest way is the installer: **3. Set up the SD card**. It checks
-that the file system is FAT32 or exFAT, copies `.rechord/FONT12.BIN`, and
-creates `Music/`.
+that the file system is FAT32 or exFAT, copies everything in the release's
+`sd/.rechord` (`FONT12.BIN`, `aerogel.apx`, `codecs/`), and creates `Music/`,
+`Playlists/` and `Games/`. The installer offers this right after installing
+or updating: `aerogel.apx` must come from the same release as the firmware.
 
 By hand: copy the `sd/.rechord` folder from the release zip to the root of the
-card, so that the card has `\.rechord\FONT12.BIN`.
+card, so that the card has `\.rechord\FONT12.BIN` and
+`\.rechord\codecs\aac.bin` (and the other decoders).
 
 To get music onto the card, either:
 
@@ -74,9 +83,11 @@ To get music onto the card, either:
 
 ## After copying music
 
-On the player: **Home → More → Refresh library**. It reads new or changed
-files, and its progress shows on screen. Run it again whenever you add,
-rename or delete music. Until you do, new files can be opened from **Files**
+The player updates the library by itself when you leave USB storage after the
+PC wrote to the card. It reads only new or changed files, and its progress
+shows on screen (Power stops it). If you changed the card another way (card
+reader), run **Settings → System → Update index**. Until the library is updated,
+new files still play from **Files**, with next/previous through their folder,
 but don't appear under Artists or Albums.
 
 ## Album art
@@ -97,10 +108,13 @@ quality. Progressive JPEG works but is shown at reduced detail. About
 | Missing or broken | What happens |
 |---|---|
 | `FONT12.BIN` | The built-in 8×8 Latin font is used. CJK characters show as boxes |
+| `aerogel.apx` (or one from another release) | Library, playlists, Quick settings and games show "Needs the SD card files". Files, Now Playing and Settings work. Run the installer's **Set up the SD card** |
+| `codecs/*.bin` | ALAC, AAC, Vorbis and Opus tracks show an error; MP3 falls back to the slower built-in decoder and may stutter. Other formats play normally. A damaged file is detected (CRC check) and not run |
 | `rechord.cfg` | Defaults are used, and the file is created again on the next save |
-| `INDEX.A/B` | The library is empty until you run **Refresh library**. A damaged index is detected (CRC check) and ignored |
+| `INDEX.A/B` | The library is empty until it is updated (after USB storage, or **Settings → System → Update index**). A damaged index is detected (CRC check) and ignored |
 | `state` | Nothing to resume. The player starts at Home |
 | The whole `.rechord` | Created again on first boot |
 
 You can delete `.rechord` at any time to reset Aerogel completely. Keep a
-copy of `FONT12.BIN` if you want to put it back.
+copy of `FONT12.BIN` and `codecs/` if you want to put them back (or run the
+installer's SD card step again).

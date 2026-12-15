@@ -61,6 +61,18 @@ static int      s_skin_checked;/* skin availability resolved for this screen */
 static int      s_active;      /* player screen is the top screen */
 static int      s_seek_dir;    /* BRNOMT-107 hold-to-seek: 0/+1/-1 */
 static unsigned s_seek_last_ms;
+#ifdef BOARD_AP30
+static int      s_fav;         /* playing track is a favourite (state row) */
+static int      s_sel_armed;   /* A went down on this screen: act on release */
+
+static void fav_sync(void)
+{
+    track_info_t ti;
+
+    s_fav = player_get_track(&ti) == PLAYER_OK && ti.path[0] != '\0' &&
+            extras_is_favorite(ti.path);
+}
+#endif
 
 #define PLAYER_SEEK_STEP_MS 5000
 #define PLAYER_SEEK_RATE_MS 200
@@ -236,7 +248,9 @@ static void player_screen_draw_ap30(void)
                   THEME_COLOR_DIM, THEME_COLOR_BG);
     {
         const char *st = s_status[0] ? s_status
-                                     : (s_playing ? "Playing" : "Paused");
+                         : s_fav ? (s_playing ? "Playing  - Favourite"
+                                              : "Paused  - Favourite")
+                                 : (s_playing ? "Playing" : "Paused");
 
         text_clip(THEME_PAD, ay + 52 + THEME_TEXT_YOFF, st, maxc,
                   (s_status[0] || s_playing) ? THEME_COLOR_WARM
@@ -570,12 +584,30 @@ static void player_screen_handle_event(const input_event_t *ev)
                 if (rc >= 0)
                     log_printf("fav: %s %s", rc ? "added" : "removed",
                                ti.title);
+#ifdef BOARD_AP30
+                fav_sync();
+#endif
                 ui_invalidate_all();
             }
             break;
         }
+#ifdef BOARD_AP30
+        /* Short A toggles play on release, so a hold (favourite) does not
+         * also pause. Only a press that began here counts: the release of
+         * the A that opened this screen is ignored. */
+        if (ev->kind == INPUT_PRESS) {
+            s_sel_armed = 1;
+            break;
+        }
+        if (ev->kind != INPUT_RELEASE || !s_sel_armed)
+            break;
+        s_sel_armed = 0;
+        if (ev->long_press)
+            break;
+#else
         if (ev->kind != INPUT_PRESS)
             break;
+#endif
         if (s_status[0])
             break;                        /* error view: inert (BACK leaves) */
         if (s_playing) {
@@ -603,6 +635,8 @@ static void player_screen_on_enter(void)
     s_active = 1;
 #ifdef BOARD_AP30
     s_art_valid = 0;               /* another screen drew over the cover */
+    s_sel_armed = 0;
+    fav_sync();
 #endif
     s_skin_checked = 0;
     s_seek_dir = 0;
@@ -836,6 +870,9 @@ void player_screen_refresh(void)
                                 ti.duration_ms > 0
                                     ? (uint32_t)(ti.duration_ms / 1000) : 0);
         player_screen_set_artist(ti.artist);
+#ifdef BOARD_AP30
+        s_fav = extras_is_favorite(ti.path);
+#endif
     }
     pos = (uint32_t)(player_get_position_ms() / 1000);
     if (s_seek_dir != 0)

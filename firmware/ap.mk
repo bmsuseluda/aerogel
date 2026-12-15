@@ -87,6 +87,10 @@ AP_STARTUP_SRCS := \
   firmware/startup/ap_startup.c \
   firmware/startup/ap_main.c \
   firmware/startup/ap_ui.c \
+  firmware/startup/game_ap.c \
+  firmware/startup/apx.c \
+  firmware/apx/x_hdr.c \
+  firmware/apx/x_pl.c \
   firmware/startup/crash.c \
   firmware/startup/mem_probe.c \
   firmware/startup/overlay_demo.c \
@@ -213,6 +217,9 @@ AP_PLAYER_SRCS := \
   firmware/player/codecs/codec_registry.c \
   firmware/player/codecs/wav.c \
   firmware/player/codecs/dsd.c \
+  firmware/player/codecs/m4a.c \
+  firmware/player/codecs/ogg.c \
+  firmware/player/mp4_lite.c \
   firmware/player/codecs/mp3.c \
   firmware/player/codecs/flac.c \
   firmware/player/ipc_b_target.c \

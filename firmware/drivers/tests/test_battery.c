@@ -39,16 +39,17 @@ int main(void)
 
     /* Li-ion curve: anchors, interpolation, clamps, monotonic. */
     CHECK(battery_pct_from_mv(3000) == 0);
-    CHECK(battery_pct_from_mv(3300) == 0);
-    CHECK(battery_pct_from_mv(3500) == 10);
-    CHECK(battery_pct_from_mv(3650) == 30);
-    CHECK(battery_pct_from_mv(3750) == 50);
-    CHECK(battery_pct_from_mv(3850) == 70);
-    CHECK(battery_pct_from_mv(3950) == 85);
-    CHECK(battery_pct_from_mv(4050) == 95);
-    CHECK(battery_pct_from_mv(4150) == 100);
-    CHECK(battery_pct_from_mv(4300) == 100);
-    CHECK(battery_pct_from_mv(3575) == 20);          /* midway 10..30        */
+    CHECK(battery_pct_from_mv(3420) == 0);
+    CHECK(battery_pct_from_mv(3620) == 10);
+    CHECK(battery_pct_from_mv(3790) == 30);
+    CHECK(battery_pct_from_mv(3900) == 50);
+    CHECK(battery_pct_from_mv(4000) == 70);
+    CHECK(battery_pct_from_mv(4110) == 85);
+    CHECK(battery_pct_from_mv(4190) == 95);
+    CHECK(battery_pct_from_mv(4250) == 100);
+    CHECK(battery_pct_from_mv(4330) == 100);
+    CHECK(battery_pct_from_mv(4450) == 100);
+    CHECK(battery_pct_from_mv(3705) == 20);          /* midway 10..30        */
     CHECK(battery_pct_from_mv(-1) == -1);
     {
         int mv, prev = 0, mono = 1;

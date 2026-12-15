@@ -25,6 +25,12 @@
 #include "../internal/hal.h"
 #include "../../services/media_db.h"       /* BRNOMT-90: folder -> list */
 #include "../../services/media_query.h"
+#include "../../services/media_scan.h"     /* audio file names           */
+#include "../../services/scratch.h"        /* folder fallback list       */
+#include "../../player/playlist.h"         /* PLAYLIST_MAX               */
+#include "../../startup/game_ap.h"
+#include "../../startup/apx.h"
+#include "../../apx/x_pl.h"         /* .gb / .gbc: Game Boy       */
 
 static browser_state_t s_state;
 static char            s_root[BROWSER_PATH_MAX];
@@ -315,6 +321,88 @@ static void browser_screen_draw(void)
     menu_draw_item(DISPLAY_H - THEME_ITEM_H, footer, NULL, false);
 }
 
+/* ---- folder playback without the index ------------------------------------
+ * A folder copied to the card since the last index update has no records, so
+ * the indexed folder queue cannot find the track. Playing it alone made the
+ * D-pad's next stop playback and prev do nothing (field report). Instead the
+ * play list holds the folder's audio entries by their position in the
+ * listing (the order the browser shows), tagged BROWSER_FOLDER_TAG, and
+ * browser_folder_resolve() turns a position back into a path. */
+#define BROWSER_FOLDER_PAGE 16u
+
+static char        s_folder_dir[BROWSER_PATH_MAX];  /* folder of that list */
+static fs_dirent_t s_folder_ent;
+
+int browser_folder_resolve(uint16_t idx, char *path, int cap)
+{
+    uint32_t got = 0, total = 0;
+    size_t len = strlen(s_folder_dir), nlen;
+
+    if (!(idx & BROWSER_FOLDER_TAG) || len == 0 || path == 0)
+        return -1;
+    if (fs_list_dir(s_folder_dir, (uint32_t)(idx & ~BROWSER_FOLDER_TAG),
+                    &s_folder_ent, 1, &got, &total) != 0 ||
+        got != 1 || s_folder_ent.is_dir)
+        return -1;
+    nlen = strlen(s_folder_ent.name);
+    if (len + nlen + 2 > (size_t)cap)
+        return -1;
+    memcpy(path, s_folder_dir, len);
+    if (path[len - 1] != '/')
+        path[len++] = '/';
+    memcpy(path + len, s_folder_ent.name, nlen + 1);
+    return 0;
+}
+
+/* Play the audio files of `dir` in listing order, starting with the entry at
+ * listing position `target`. PLAYER_OK, or < 0 (the caller then plays the
+ * file alone). */
+static int browser_play_folder(const char *dir, uint32_t target)
+{
+    uint16_t *list;
+    fs_dirent_t *page;
+    uint32_t pos = 0, got = 0, total = 0, i;
+    int n = 0, start = -1, rc;
+
+    if (strlen(dir) >= sizeof s_folder_dir)
+        return PLAYER_ERR;
+    list = (uint16_t *)scratch_claim(SCRATCH_OWNER_INDEX);
+    if (list == 0)
+        return PLAYER_ERR;
+    _Static_assert(PLAYLIST_MAX * 2u + BROWSER_FOLDER_PAGE * sizeof(fs_dirent_t)
+                   <= SCRATCH_BYTES, "folder list exceeds scratch");
+    page = (fs_dirent_t *)(void *)(list + PLAYLIST_MAX);
+    do {
+        if (fs_list_dir(dir, pos, page, BROWSER_FOLDER_PAGE, &got, &total) != 0)
+            break;
+        for (i = 0; i < got; i++) {
+            uint32_t p = pos + i;
+
+            if (page[i].is_dir || !media_scan_is_audio(page[i].name) ||
+                n >= PLAYLIST_MAX || p >= BROWSER_FOLDER_TAG)
+                continue;
+            if (p == target)
+                start = n;
+            list[n++] = (uint16_t)(BROWSER_FOLDER_TAG | p);
+        }
+        pos += got;
+    } while (got > 0 && pos < total);
+
+    if (start < 0) {
+        scratch_release(SCRATCH_OWNER_INDEX);
+        return PLAYER_ERR;
+    }
+    strcpy(s_folder_dir, dir);
+#ifdef BOARD_AP30
+    g_pl_queue = 0;                     /* the tagged list is a folder again */
+#endif
+    log_printf("browser: folder not indexed, playing %d files from it", n);
+    player_set_queue_source(PLAYER_QUEUE_FOLDER, "", -1);
+    rc = player_play_list(list, n, start);
+    scratch_release(SCRATCH_OWNER_INDEX);   /* the player copied the list */
+    return rc;
+}
+
 static void browser_screen_handle_event(const input_event_t *ev)
 {
     int key = ev->type;
@@ -388,6 +476,32 @@ static void browser_screen_handle_event(const input_event_t *ev)
                 full[len++] = '/';
             memcpy(full + len, ent->name, nlen + 1);
 
+            /* Game Boy ROM: play it instead of queueing music. */
+            if (nlen > 3 && (strcmp(ent->name + nlen - 3, ".gb") == 0 ||
+                             strcmp(ent->name + nlen - 3, ".GB") == 0 ||
+                             (nlen > 4 && (strcmp(ent->name + nlen - 4, ".gbc") == 0 ||
+                                           strcmp(ent->name + nlen - 4, ".GBC") == 0)))) {
+                if (apx_ok())
+                    game_run(full);
+                else
+                    apx_missing();
+                ui_invalidate_all();
+                break;
+            }
+            /* A playlist file plays as a playlist. */
+            if (x_pl_is_name(ent->name)) {
+                if (!apx_ok())
+                    apx_missing();
+                else if (x_pl_play_file(full, 0) == PLAYER_OK)
+                    ui_push_screen(&player_screen);
+                ui_invalidate_all();
+                break;
+            }
+            /* Anything else that is not audio (a game's .sav, a cover, a
+             * text file) is not a track: the player would only fail on it. */
+            if (!media_scan_is_audio(ent->name))
+                break;
+
             {
                 unsigned n = 0;
                 const uint16_t *list = 0;
@@ -403,15 +517,21 @@ static void browser_screen_handle_event(const input_event_t *ev)
                      * against the playback context. */
                     player_set_queue_source(PLAYER_QUEUE_FOLDER, "", -1);
                     rc = player_play_list(list, (int)n, start);
+                    mq_done();
                 } else {
-                    rc = player_open(full);     /* not indexed: single track */
-                    if (rc == PLAYER_OK)
-                        rc = player_play();
+                    /* Not indexed yet: queue the folder from its listing. */
+                    mq_done();          /* frees the scratch region */
+                    rc = browser_play_folder(s_state.path,
+                                             (uint32_t)s_state.cursor);
+                    if (rc != PLAYER_OK) {
+                        rc = player_open(full);  /* last resort: single track */
+                        if (rc == PLAYER_OK)
+                            rc = player_play();
+                    }
                 }
-                /* The player copied the indices. Release the media-index
-                 * handle before playback so the gapless pre-open (ring + AP
-                 * codec) is not starved of FS handles. */
-                mq_done();
+                /* The player copied the indices. mq_done() above released
+                 * the media-index handle before playback so the gapless
+                 * pre-open (ring + AP codec) is not starved of FS handles. */
             }
             if (rc == PLAYER_OK) {
                 track_info_t ti;

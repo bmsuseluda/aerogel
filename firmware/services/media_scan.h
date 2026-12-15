@@ -28,6 +28,9 @@ typedef int (*media_scan_progress_t)(uint32_t files, const char *name);
  * index stays current), or a negative FS_ERR_* code. */
 int media_scan_build(media_scan_progress_t progress);
 
+/* 1 when `name` has an extension the scanner indexes as audio. */
+int media_scan_is_audio(const char *name);
+
 /* Incremental scan: carry unchanged records forward and tag-read only new or
  * changed files. Falls back to a full scan when no index exists or when the
  * library is too large for the scratch hash table. Same return codes. */

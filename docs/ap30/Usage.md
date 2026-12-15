@@ -1,58 +1,58 @@
 # Using Aerogel
 
+## Buttons
+
+| Button | In lists | In Now Playing |
+|---|---|---|
+| D-pad Up / Down | Move | Short: volume. Hold Up: next track. Hold Down: previous track (or restart if past 3 s) |
+| D-pad Right / **A** | Open / select | A: play / pause. Hold A: add to or remove from favourites |
+| D-pad Left / **B** | Back | Back |
+| **Select** | Jump to Now Playing | |
+| **Start** | Menu | Menu |
+| Volume wheel | Volume, everywhere (with an on-screen overlay) | Volume |
+| Power | Short press: screen off / on. Hold: switch off | |
+
+A setting (`hold_vol = seek` in `/.rechord/rechord.cfg`, also in Settings) makes holding Up/Down seek instead of skipping tracks.
+
 ## Home
 
-The home screen has five large rows: **Now Playing**, **Library**, **Files**,
-**Settings** and **More**. The layout is built for the AP30's rounded screen,
-so nothing sits in the corners.
-
-- **More** shows the classic root list: USB storage, Refresh library, USB DAC,
-  Settings and System.
-- **Now Playing** shows the current track, its cover and the playback controls.
-
-## Volume
-
-The volume wheel works on every screen and shows a short volume overlay.
-
-## Library
-
-Browse by **Artist**, **Album**, **Genre**, **Year**, **Album Artist**,
-**Composer** or **All Songs**. The index is stored on the SD card. It is built
-once, then read in pages, so browsing does not rescan the card.
-
-- **Refresh library** (in More) updates the index. It rescans only new or changed
-  files.
-- A file you open from **Files** that is not in the library plays on its own,
-  with no next or previous track. Run Refresh library after copying music.
-
-## Playback
-
-- Gapless playback within one format.
-- Repeat: track, folder or all. Shuffle is also available.
-- Resume: Aerogel remembers where you stopped.
-- Settings (including the DAC filter) are saved on the SD card.
-
-### DAC filters
-
-Aerogel offers five DAC reconstruction filters. Choose them in **Settings**.
-The default is Fast-Lin.
+| Row | |
+|---|---|
+| Now Playing | The current track, with art, format (e.g. `24/96`, `DSD64`), position, shuffle and repeat |
+| Library | Artists, Albums, Genres, Years, Album Artists, Composers, All Songs |
+| Files | Browse the SD card folders. Opening a track queues its folder |
+| Settings | Sound, display, playback (resume, shuffle, repeat), DAC options |
+| More | USB storage, **Refresh library**, System (index tools, diagnostics) |
 
 ## USB
 
-Connect the player to a PC and choose one of these on the USB screen:
+When you plug a USB cable into a running player, it asks:
 
-- **USB storage**: the PC sees the SD card as a drive. Copy music and files.
-  Eject the drive in Windows before you unplug. Hold POWER to exit.
-- **USB DAC**: the player acts as a USB audio device, up to 24 bit / 192 kHz.
-  On Windows 10 and 11 it needs no driver. Choose **Aerogel USB DAC** as the
-  playback device on the PC.
-- **Charge only**: charge without data.
+- **USB DAC**: the AP30 becomes a USB sound card (UAC2, up to 24-bit/192 kHz).
+  Windows 10/11, macOS and Linux need no driver. On the PC, pick the output
+  called **"Aerogel USB DAC"**. The wheel still controls volume. Unplug or
+  hold Power to leave.
+- **USB storage**: the SD card shows up as a drive on the PC. Eject it in
+  the OS before you unplug.
+- **Charge only**: charges, nothing else.
 
-## System
+USB DAC starts muted and fades in, and it mutes itself after about 0.3 s of
+silence, so starting and stopping streams doesn't click.
 
-The **System** screen has the diagnostic views (SD card, index, keys, USB and
-the index maintenance actions).
+## Library maintenance
 
-## Turning off
+- **Home → More → Refresh library**: use this after you copy music. It reads
+  only new and changed files.
+- **More → System → Rebuild index**: re-reads every file. Use it after
+  updating Aerogel to a version with new formats, or if the library looks
+  wrong.
 
-Hold **POWER** to turn the player off.
+## Resetting
+
+Delete the `/.rechord` folder on the SD card to reset all settings and the
+index. See [SD card](SD-Card.md#fallbacks).
+
+## Log
+
+Aerogel writes a short diagnostic log to `/.rechord/LOG` on the SD card.
+If you report a bug, attaching it helps a lot. Get it through USB storage.

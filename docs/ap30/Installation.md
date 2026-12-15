@@ -1,117 +1,147 @@
-# Installing Aerogel on the Hidizs AP30
+# Installing Aerogel
 
-This guide takes about 30 minutes the first time. Read it all before you start.
+This takes about 10 minutes the first time and 2 minutes after that.
 
-> Aerogel is experimental. The installer backs up your player first and can
-> restore stock firmware. See [Recovery](Recovery.md) if anything goes wrong.
+> [!IMPORTANT]
+> Charge the player to at least 50% first. Keep the USB cable plugged in
+> from start to finish, and plug it straight into the PC rather than through
+> a hub.
 
 ## What you need
 
-- A Windows 10 or 11 PC and a **data** USB cable (not a charge-only cable).
-- The AP30 with some charge (at least half).
-- The official firmware file **`HIFIYF18.IMG`** (AP30 firmware v1.7.8), from Hidizs.
-  Aerogel does not include Hidizs firmware, so you supply your own copy.
-- A microSD card, formatted FAT32 or exFAT. See [SD card](SD-Card.md).
-- The Aerogel release zip, `aerogel-ap30-<version>.zip`, from the
-  [Releases](../../../../releases) page.
+| | |
+|---|---|
+| PC | Windows 10 or 11, 64-bit. For Linux or macOS, see [Building → manual install](Building.md#manual-install-linux--macos--advanced) |
+| Cable | A USB-C **data** cable. Charge-only cables do not work |
+| Player | A Hidizs AP30 running stock firmware **v1.7.8**, or any Aerogel build |
+| Stock file | `HIFIYF18.IMG`, the official AP30 v1.7.8 update file from Hidizs |
+| SD card | microSD formatted FAT32 or exFAT, see [SD card](SD-Card.md) |
+| Driver | WinUSB for the recovery device, installed once with [Zadig](https://zadig.akeo.ie) |
 
-## Step 1: Get the firmware file
+### Why the installer needs `HIFIYF18.IMG`
 
-1. Download the AP30 firmware v1.7.8 from Hidizs.
-2. Find `HIFIYF18.IMG` in the download.
-3. Keep it in your Downloads folder, or put it in the Aerogel folder (step 3).
+Aerogel replaces the main program of the stock firmware but keeps the
+container around it (header, boot data, resources). That container is Hidizs
+code, which this project cannot redistribute. So the release ships only the
+Aerogel part (`aerogel_ap30.bin`), and the installer combines it with your
+own copy of the stock file on your PC. The installer checks the file's
+SHA-256 and accepts only v1.7.8:
 
-The installer checks the file's SHA-256 checksum. If the file is a different
-version, it refuses to continue.
+```text
+c7601873cb3be8d1320225c69669e504576f7bcb1126595a9040492338e79840  HIFIYF18.IMG
+```
 
-## Step 2: Extract the release
+If your player runs a different stock version, update it to v1.7.8 with the
+official Hidizs method first.
 
-1. Right-click `aerogel-ap30-<version>.zip` and choose **Extract All**.
-2. Keep the whole folder together. Do not move single files out of it.
+## Step 1: Download
 
-You should see `Install-Aerogel.cmd`, `Install-Aerogel.ps1`, `aerogel_ap30.bin`,
-`rkdeveloptool\`, and `sd\`.
+1. Download `aerogel-ap30-<version>.zip` from the
+   [Releases page](https://github.com/mime-r/aerogel/releases) and **extract all of it** (right-click →
+   *Extract All…*). Do not run the installer from inside the zip.
+2. Put `HIFIYF18.IMG` into the extracted folder. The installer also looks in
+   *Downloads* and on the *Desktop*, and opens a file picker if it still
+   can't find the file.
 
-## Step 3: Run the installer
+The extracted folder contains:
 
-1. Double-click **`Install-Aerogel.cmd`**.
-2. Choose **1. Install or update Aerogel**.
-3. The installer finds `HIFIYF18.IMG`. If it cannot, it opens a file picker.
-4. The installer reads the player's firmware and saves a backup in the
-   `backups\` folder. Keep this folder.
-5. Confirm when asked. The installer writes about 400 KB of firmware and reads
-   it back to check.
+```text
+aerogel-ap30-<version>/
+  Install-Aerogel.cmd        double-click this
+  Install-Aerogel.ps1        the installer itself (plain text, read it if you like)
+  aerogel_ap30.bin           Aerogel
+  aerogel_ap30.bin.sha256
+  rkdeveloptool/             USB recovery tool (GPL-2.0) + DLLs
+  sd/.rechord/               files for the SD card (CJK font + license)
+  README.txt  LICENSE.txt
+```
 
-Do not unplug the player or the cable while it writes.
+## Step 2: Start the installer
 
-## Step 4: Enter recovery (maskrom) mode
+Double-click **`Install-Aerogel.cmd`**. If Windows SmartScreen warns
+"Windows protected your PC", click *More info* → *Run anyway*. The
+installer is an unsigned script.
 
-The installer waits for the player. It shows these steps:
+Choose **1. Install or update Aerogel**. The installer checks both files,
+then waits for the player.
 
-1. Connect the player to the PC with the data cable, and switch it on.
-2. Hold **D-pad RIGHT** and **POWER** together until the screen goes dark.
-3. Release POWER, but keep holding RIGHT for about 5 more seconds.
-4. The screen stays dark. That is normal.
+## Step 3: Recovery (maskrom) mode
 
-Windows should show a new USB device with the ID `2207 262D`.
+The installer tells you this too:
 
-## Step 5: One-time Windows driver (Zadig)
+1. Connect the AP30 to the PC and switch it on.
+2. Hold **D-pad Right + Power** together until the screen goes dark.
+3. Let go of Power but **keep holding Right for about 5 seconds**.
 
-If Windows has no driver for the device, the installer says so. This is a
-one-time setup:
+The screen stays black. That is normal. Windows now sees a USB device with
+ID `2207:262D` (Rockchip maskrom). This mode is part of the chip's ROM, so it
+works whatever firmware is installed, including a broken one.
 
-1. Download [Zadig](https://zadig.akeo.ie) and run it.
-2. Choose **Options > List All Devices**.
-3. Pick the device with USB ID **2207 262D** (often shown as "Unknown Device").
-4. Set the driver to **WinUSB**, then click **Install Driver** (or **Replace Driver**).
-5. Wait for it to finish, then go back to the installer.
+## Step 4: Driver (first time only)
 
-You only do this once per PC. The installer then sees the player on its own.
+If the installer says *"Windows has no driver for it yet"*:
 
-## Step 6: Restart the player
+1. Download and run **Zadig** from <https://zadig.akeo.ie>.
+2. Open **Options → List All Devices**.
+3. In the drop-down list, pick the device whose USB ID shows **2207 262D**.
+   It is often called *Unknown Device*.
+4. Make sure the target driver is **WinUSB**, then click **Install Driver**
+   (or **Replace Driver**).
+5. Wait for "The driver was installed successfully". The installer notices
+   on its own and continues.
 
-When the installer reports success:
+## Step 5: Back up and flash
+
+The installer then:
+
+1. Reads the player's whole firmware area (28 MB) and saves it as
+   `backups\ap30-fw1-<state>-<date>.bin`. **Keep this file.**
+2. Checks what the player holds:
+   - **stock v1.7.8**, or **an Aerogel build**: OK, the installer continues;
+   - anything else: it stops and writes nothing.
+3. Asks *"Install Aerogel now?"*. Type `y`.
+4. Writes 781 sectors (about 400 KB) and reads them back to verify. The
+   second firmware slot, the internal music area and the SD card are not
+   touched.
+
+## Step 6: Restart
 
 1. Unplug the USB cable.
-2. Hold **POWER** for 10 to 15 seconds to force it off.
-3. Press **POWER** to switch it on. Aerogel starts.
+2. Hold **Power for 10 to 15 seconds**. This forces the player off and out of
+   recovery mode.
+3. Press **Power**. Aerogel boots.
 
-## Step 7: Set up the SD card
+## Step 7: SD card
 
-Run the installer again and choose **3. Set up the SD card**. It copies the
-files Aerogel needs (`/.rechord`) to the card. Then put your music on the card.
-See [SD card](SD-Card.md).
+Run the installer again and choose **3. Set up the SD card**. It copies
+`/.rechord/FONT12.BIN` (the CJK font) and creates a `Music` folder. You
+can use a card reader, or switch on the player, plug it in and choose
+**USB storage**.
 
-Then on the player, go to **Home > More > Refresh library** to build the library.
+Then copy your music and, on the player, choose **Home → More → Refresh
+library**.
+
+Doing it by hand works too: copy the `sd\.rechord` folder from the zip to the
+root of the card. See [SD card](SD-Card.md).
 
 ## Updating Aerogel
 
-Run the installer with the new release zip. It detects the current build,
-backs it up, and updates it. Your SD card files are kept. Updating to the same
-build does nothing.
+Download the new release, then repeat steps 2, 3, 5 and 6. The driver step is
+not needed again. The installer recognises any earlier Aerogel build and
+replaces it. Settings, the library index and your music on the SD card stay
+as they are. If a release says new formats were added, run **Refresh
+library** afterwards.
 
-## Going back to stock
+## Command-line use
 
-Choose **2. Restore stock firmware** in the installer. See [Recovery](Recovery.md).
-
-## Installer menu
-
-| Option | What it does |
-|---|---|
-| 1 | Install or update Aerogel |
-| 2 | Restore stock firmware v1.7.8 |
-| 3 | Set up the SD card |
-| 4 | Back up the player's firmware only |
-| 5 | Check what is installed |
-| 6 | Restore stock firmware, full rewrite (last resort) |
-
-## Command line (optional)
-
-```
-Install-Aerogel.ps1 -Action Install
-Install-Aerogel.ps1 -Action Restore
-Install-Aerogel.ps1 -Action SdCard -SdDrive E:
-Install-Aerogel.ps1 -Action Check
+```powershell
+.\Install-Aerogel.ps1 -Action Install  [-Stock D:\fw\HIFIYF18.IMG] [-Bin .\aerogel_ap30.bin] [-Yes]
+.\Install-Aerogel.ps1 -Action Restore            # back to stock v1.7.8
+.\Install-Aerogel.ps1 -Action Check              # what is installed?
+.\Install-Aerogel.ps1 -Action Backup             # backup only
+.\Install-Aerogel.ps1 -Action SdCard -SdDrive E:
+.\Install-Aerogel.ps1 -Action Image  -OutDir out # build image_sectors.bin, no player needed
 ```
 
-If something fails, see [Troubleshooting](Troubleshooting.md).
+Something went wrong? See [Troubleshooting](Troubleshooting.md) and
+[Recovery](Recovery.md).

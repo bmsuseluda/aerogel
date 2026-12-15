@@ -66,3 +66,15 @@ dist/
 *.IMG
 ap30-fw1-*.bin
 ap30-maskrom-*.bin
+
+# Aerogel (AP30)
+dist/
+/log/
+firmware/log/
+firmware/menu_screen.c
+ap30/installer/work/
+ap30/installer/backups/
+ap30/installer/rkdeveloptool/
+ap30/installer/aerogel_ap30.bin*
+ap30/installer/sd/
+*.IMG

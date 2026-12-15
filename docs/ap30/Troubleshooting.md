@@ -1,72 +1,134 @@
 # Troubleshooting
 
-Start with the installer's **5. Check what is installed**. It reports whether the
-player runs stock, Aerogel, or something else.
+## Installer
 
-## The installer says the player is not in maskrom mode
+### "Could not find HIFIYF18.IMG" / "not the AP30 v1.7.8 firmware"
 
-- Use a **data** cable directly on the PC, not a hub or a charger.
-- Switch the player fully off first. Then connect it, switch it on, and enter
-  maskrom again: hold RIGHT and POWER until the screen goes dark, then keep
-  holding RIGHT for about 5 seconds.
-- If Windows shows "Unknown Device" with ID `2207 262D`, the driver is missing.
-  Use Zadig (see [Installation](Installation.md), step 5).
-- If nothing shows up after several tries, hold POWER for 15 seconds, unplug,
-  and start again.
+The installer needs the official v1.7.8 file, unmodified. Other versions
+(for example `HIFIYF15.IMG` or `HIFIYF26.IMG`) are refused, because Aerogel is
+built against the v1.7.8 layout. Download v1.7.8 again from Hidizs. Its
+SHA-256 is listed in [Installation](Installation.md).
 
-## "Read-back does not match" or a read/write failure
+### Windows says the script is not digitally signed / blocked
 
-- **Do not restart the player.**
-- Run the installer again and choose the same action.
-- If it keeps failing, choose **2. Restore stock firmware**, or the last-resort
-  option **6**.
+Start the installer with `Install-Aerogel.cmd`, which runs PowerShell with
+`-ExecutionPolicy Bypass` for that one window. If SmartScreen appears, click
+*More info → Run anyway*. You can also right-click the zip before you
+extract it, choose *Properties* and tick *Unblock*.
 
-## The player does not start after installing
+### The installer keeps "Waiting for the player…"
 
-- Unplug USB and hold POWER for 15 seconds, then press POWER.
-- If it still does not start, enter maskrom and run **2. Restore stock firmware**.
-  See [Recovery](Recovery.md).
+- Check the cable. Many USB-C cables only charge, so try another cable.
 
-## The library is empty
+- Plug straight into the PC, not through a hub or dock.
 
-- Check the SD card is FAT32 or exFAT (see [SD card](SD-Card.md)).
-- Run **Refresh library** from More.
-- Check that the files are in a supported format (see [Formats](Formats.md)).
-  ALAC, AAC, Vorbis and Opus files are not shown yet.
+- Redo the key combination: with USB connected and the player **on**, hold
+  **Right + Power** until the screen goes dark, then keep holding **Right**
+  for about 5 more seconds.
 
-## Titles in Chinese, Japanese or Korean show as blanks
+- In Device Manager, a new device should appear when you do this. If nothing
+  appears at all, the player is not in maskrom mode yet.
 
-- `/.rechord/FONT12.BIN` is missing from the SD card. Run **3. Set up the SD card**.
+### "Windows has no driver for it yet"
 
-## Album art does not show
+Install WinUSB with Zadig ([Installation, step 4](Installation.md#step-4-driver-first-time-only)).
+In Zadig, tick *Options → List All Devices*, or the device does not show.
+Pick the entry with USB ID **2207 262D** and nothing else.
 
-- Art must be JPEG. Embedded PNG covers are skipped.
-- Put `cover.jpg` in the album folder.
+### "the player did not answer the test command" / "reading … failed"
 
-## A track plays but there is no next track
+Unplug the player, hold Power for 15 s, enter maskrom mode again and re-run.
+A different USB port (a rear port on a desktop) often helps.
 
-- It was opened from Files and is not in the library index. Run **Refresh library**.
+### "the player's firmware is not stock v1.7.8 and not Aerogel"
 
-## Faint hiss
+Your player runs another stock version, or something else. Nothing was
+written, but a backup was saved. Choose one:
 
-- Faint background hiss is audible on very sensitive in-ear monitors. A fix is in
-  testing. Lower the volume while it is being tested.
+- update the player to stock v1.7.8 with the official Hidizs method, then
+  install; or
 
-## USB storage is slow
+- use menu option **6. Restore stock firmware (full rewrite)**, which writes
+  the complete v1.7.8 firmware slot, then install.
 
-- USB storage runs at full speed (12 Mbit/s). Use a card reader for big copies.
+### "The read-back does not match"
 
-## Installer messages
+Do **not** restart the player. Run the same action again. If it fails twice,
+choose **2. Restore stock firmware** (or **6.**). Maskrom mode still works
+even if the write was incomplete, so the player can always be rewritten.
 
-| Message | Meaning |
-|---|---|
-| "is not the AP30 v1.7.8 firmware" | Use the official v1.7.8 `HIFIYF18.IMG` |
-| "aerogel_ap30.bin is damaged" | Download the release zip again |
-| "the player's firmware is neither Aerogel nor stock" | Use **6. Restore stock firmware (full)** |
-| "Windows has no driver" | Set up Zadig (see Installation, step 5) |
+## On the player
 
-## Still stuck?
+### The screen stays black after installing
 
-Open an issue on the repository. Include the installer's full output and the
-result of **5. Check what is installed**. Do not include your
-`HIFIYF18.IMG` or your backups.
+The player is probably still in maskrom mode. Unplug USB, hold Power for 10
+to 15 s, then press Power. If it still does not start, see [Recovery](Recovery.md).
+
+### "No index" / the library is empty
+
+Run **Home → More → Refresh library**. The library is built from the SD card
+and starts empty.
+
+### New music or a new format doesn't show up
+
+Run **Refresh library**. After updating Aerogel to a version that adds formats,
+use **More → System → Rebuild index**.
+
+### Next / previous does nothing
+
+The track was opened from **Files** and isn't in the library index yet, so
+it plays on its own. Run **Refresh library**, or open it from Library.
+
+### A track says it cannot be opened
+
+Check [Formats](Formats.md). Common causes are ALAC/AAC in `.m4a`, Ogg or
+Opus, 352.8/384 kHz files, FLAC with 32768-sample blocks, float WAV and
+DST-compressed DFF.
+
+### No album art
+
+Only JPEG covers are shown. If the file has a PNG cover, put a `cover.jpg`
+(baseline JPEG, about 500×500) in the album folder.
+
+### Chinese / Japanese / Korean text shows as boxes
+
+Copy `.rechord/FONT12.BIN` to the SD card ([SD card](SD-Card.md)).
+
+### Hiss in quiet passages
+
+A faint hiss on sensitive IEMs is a known issue that is being worked on. It
+comes from CPU activity. Report it with your IEM model and the `LOG` file.
+
+### Clicks when changing volume
+
+Some small clicks remain on large volume jumps. Turn the wheel slowly.
+
+### Settings are not saved
+
+The SD card is missing, write-protected, or formatted NTFS. See [SD card](SD-Card.md).
+
+## USB
+
+### The PC doesn't see "Aerogel USB DAC"
+
+Choose **USB DAC** on the player after plugging in. On Windows 10/11 it
+installs by itself as a UAC2 device. Try another cable or port. Some hubs
+don't pass high-speed audio.
+
+### USB storage is slow
+
+Transfers run at USB full speed (about 1 MB/s) for now. Use a card reader
+for large copies.
+
+## Reporting a bug
+
+Open an issue at <https://github.com/mime-r/aerogel/issues> and include:
+
+- the Aerogel release name (e.g. `aerogel-ap30-v0.1.0`);
+
+- what you did and what happened;
+
+- `/.rechord/LOG` from the SD card;
+
+- for playback problems, the file's format (codec, bit depth, rate) and,
+  if you can share it, a short sample.

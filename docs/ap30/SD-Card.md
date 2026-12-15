@@ -1,69 +1,106 @@
-# SD card requirements
+# SD card
 
-Aerogel keeps its library index, settings and fonts on the microSD card. The
-AP30 has no other storage that Aerogel uses. Without a card, the library and
-settings cannot be saved.
+Aerogel keeps your music **and its own data** (settings, library index,
+resume state, log) on the microSD card. It does not use the AP30's internal
+storage, which sits behind a closed Rockchip flash layer.
 
 ## Requirements
 
-| | |
+| | Requirement |
 |---|---|
-| Card type | microSD, microSDHC or microSDXC |
-| File system | **FAT32** or **exFAT**, with one partition (MBR) |
-| Not supported | NTFS, APFS, ext4, or a GPT-only layout |
-| Free space | 8 MB or more for Aerogel's files, plus your music |
-| Folders | Any layout, up to 8 folders deep |
-| Path length | About 200 characters at most |
+| Card type | microSD, SDHC or SDXC |
+| Capacity | No fixed limit. Larger libraries take longer to index |
+| File system | **FAT32 or exFAT**. NTFS, ext4 and APFS are **not** supported |
+| Partitioning | One partition. An MBR partition table or a "superfloppy" (no partition table) both work |
+| Allocation unit | Any. The Windows default is fine |
+| Free space | **8 MB or more** for `/.rechord` (font about 1.5 MB, index, log), plus your music |
+| Write protection | Must be writable. Aerogel writes settings and the index to the card |
 
-Aerogel reads music from any folder on the card. Folder names can be anything.
+Cards over 32 GB are usually sold as exFAT and work as they are. To format
+a card, use the Windows format dialog (FAT32 for 32 GB and smaller, exFAT
+above that) or the SD Association's *SD Memory Card Formatter*. **Formatting
+erases the card, so copy your files off first.**
 
-## Format the card (FAT32 or exFAT)
+Without a card, Aerogel still boots and its menus work, but there is
+nothing to play, and settings are not saved.
 
-Back up the card first. Formatting erases everything on it.
+## Folder layout
 
-**Windows:** right-click the card in File Explorer, choose **Format**, set
-File system to **exFAT** (or FAT32 for cards up to 32 GB), and click **Start**.
+Any layout works. A common one:
 
-**macOS:** open Disk Utility, select the card, click **Erase**, and choose
-**ExFAT** or **MS-DOS (FAT)** with a Master Boot Record scheme.
-
-## Files Aerogel uses
-
-The installer's **Set up the SD card** option copies these to the card:
-
-| Path | Purpose | Size |
-|---|---|---|
-| `/.rechord/FONT12.BIN` | Font with Chinese, Japanese and Korean characters | about 1.5 MB |
-| `/.rechord/FONT12-OFL.txt` | Font license | small |
-| `/.rechord/INDEX.A`, `INDEX.B` | Library index, written by the player | grows with the library |
-| `/.rechord/` settings and resume files | Written by the player | small |
-
-Without `FONT12.BIN`, Aerogel uses its built-in Latin font. Titles in CJK
-scripts then show as blanks.
-
-## Music
-
-Put music in any folder. A simple layout works well:
-
-```
-Music/
-  Artist/
-    Album/
-      01 Track.flac
-      cover.jpg
+```text
+SD card
+├── .rechord/             Aerogel's folder (created on first boot)
+│   ├── FONT12.BIN        optional CJK font (from the release zip)
+│   ├── FONT12-OFL.txt    its license
+│   ├── rechord.cfg       settings            (written by the player)
+│   ├── state             resume position     (written by the player)
+│   ├── INDEX.A, INDEX.B  library index       (written by the player)
+│   └── LOG               diagnostic log      (written by the player)
+└── Music/
+    └── Artist/
+        └── Album/
+            ├── 01 Track.flac
+            ├── 02 Track.flac
+            └── cover.jpg
 ```
 
-After copying, run **Refresh library** on the player.
+Limits:
+
+- Folders can be up to **8 levels** deep.
+- A file's full path (`Music/Artist/Album/01 Track.flac`) can be up to
+  **about 200 characters**. Longer paths are skipped by the library, but
+  you can still open them from **Files**.
+- Library tags (artist, album, …) are shortened to 24 bytes for the lists.
+  Now Playing shows the full title.
+- Long file names and Unicode names are supported. Chinese, Japanese and
+  Korean characters show only when `FONT12.BIN` is present.
+
+## Setting up the card
+
+The easiest way is the installer: **3. Set up the SD card**. It checks
+that the file system is FAT32 or exFAT, copies `.rechord/FONT12.BIN`, and
+creates `Music/`.
+
+By hand: copy the `sd/.rechord` folder from the release zip to the root of the
+card, so that the card has `\.rechord\FONT12.BIN`.
+
+To get music onto the card, either:
+
+- take the card out and use a **card reader** (fastest), or
+- with Aerogel running, plug in USB and pick **USB storage**. This runs at
+  full speed, about 1 MB/s, so it is fine for a few albums. Eject the drive
+  in Windows before you unplug.
+
+## After copying music
+
+On the player: **Home → More → Refresh library**. It reads new or changed
+files, and its progress shows on screen. Run it again whenever you add,
+rename or delete music. Until you do, new files can be opened from **Files**
+but don't appear under Artists or Albums.
 
 ## Album art
 
-- Embedded JPEG covers (in FLAC and MP3 tags) are shown.
-- Otherwise `cover.jpg` or `folder.jpg` in the album folder is used.
-- PNG covers are not shown. Use JPEG.
+For each track Aerogel uses the first of these that it finds:
 
-## Speed and reliability tips
+1. a JPEG embedded in the file (a FLAC PICTURE block, or an ID3 APIC frame in
+   MP3, DSF or DFF);
+2. `cover.jpg` in the same folder;
+3. `folder.jpg` in the same folder.
 
-- Use a card reader instead of USB storage for large copies. USB storage runs at
-  full speed.
-- Do not remove the card while the player is writing its library index.
-- Keep a copy of your music elsewhere. Cards wear out.
+PNG covers are skipped, so add a `cover.jpg`. Baseline JPEG gives the best
+quality. Progressive JPEG works but is shown at reduced detail. About
+500×500 pixels is plenty, since the screen is 296×240.
+
+## Fallbacks
+
+| Missing or broken | What happens |
+|---|---|
+| `FONT12.BIN` | The built-in 8×8 Latin font is used. CJK characters show as boxes |
+| `rechord.cfg` | Defaults are used, and the file is created again on the next save |
+| `INDEX.A/B` | The library is empty until you run **Refresh library**. A damaged index is detected (CRC check) and ignored |
+| `state` | Nothing to resume. The player starts at Home |
+| The whole `.rechord` | Created again on first boot |
+
+You can delete `.rechord` at any time to reset Aerogel completely. Keep a
+copy of `FONT12.BIN` if you want to put it back.

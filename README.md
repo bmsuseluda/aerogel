@@ -30,8 +30,7 @@ Rockchip RKnanoD chip). `GPL-3.0`
 - **Formats.** MP3, FLAC, WAV, AIFF and DSD (DSF/DFF) up to **24-bit / 192 kHz**.
   See [Formats](docs/ap30/Formats.md) for the full list.
 - **Hi-res path.** A dual-core design: Core B decodes, the main core drives
-  the CS43198 DAC. Five DAC filters, gapless playback within one format, and
-  bit-exact PCM.
+  the CS43198 DAC. Gapless playback within one format, and bit-exact PCM.
 - **Album art.** Embedded JPEG covers, with `cover.jpg` / `folder.jpg` as a fallback.
 - **Chinese, Japanese and Korean text** in titles and tags, using an optional
   12 px font on the SD card.
@@ -89,7 +88,7 @@ You need:
 Then:
 
 1. Download `aerogel-ap30-<version>.zip` from
-   [Releases](../../releases) and extract the **whole** zip.
+   [Releases](https://github.com/mime-r/aerogel/releases) and extract the **whole** zip.
 2. Put `HIFIYF18.IMG` in the same folder, or in Downloads.
 3. Double-click **`Install-Aerogel.cmd`** and choose **1. Install or update Aerogel**.
 4. Follow the prompts. The installer explains how to put the player into

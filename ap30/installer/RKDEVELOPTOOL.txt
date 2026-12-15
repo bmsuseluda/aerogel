@@ -1,13 +1,19 @@
-rkdeveloptool
-=============
+rkdeveloptool (Windows build)
+=============================
 
-The rkdeveloptool.exe in this folder is the Rockchip rkdeveloptool
-(GPL-2.0), built from https://github.com/rockchip-linux/rkdeveloptool
-and patched for the AP30 / Echo Mini USB ID (2207:262d) with
-tools/patch-rkdeveloptool-echo-mini.sh from the Aerogel repository.
+rkdeveloptool.exe talks to Rockchip chips in maskrom mode over USB.
+The Aerogel installer uses only these commands: ld, td, rl (read), wl (write).
 
-The installer uses it only in recovery (maskrom) mode, and only for
-read and guarded write commands.
+Source: https://github.com/rockchip-linux/rkdeveloptool  (GNU GPL v2.0)
+Patched with tools/patch-rkdeveloptool-echo-mini.sh from
+https://github.com/mime-r/aerogel (finite USB timeout, 32-sector transfers),
+built with MSYS2 UCRT64. Build steps: docs/ap30/Building.md in that repository.
 
-Source for this build: the Aerogel repository, with the patch script above.
-The DLLs next to it are the MSYS2 runtime libraries it needs.
+Bundled runtime DLLs:
+  libusb-1.0.dll         libusb (GNU LGPL v2.1), https://libusb.info
+  libstdc++-6.dll,
+  libgcc_s_seh-1.dll     GCC runtime (GPL v3 with the GCC Runtime Library Exception)
+  libwinpthread-1.dll    mingw-w64 winpthreads (MIT/BSD-style)
+
+The corresponding source for all of the above is available from the links
+above, or on request through the Aerogel issue tracker.

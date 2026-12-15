@@ -1,27 +1,56 @@
-AEROGEL FOR THE HIDIZS AP30 - QUICK START
-==========================================
+Aerogel for the Hidizs AP30
+===========================
 
-Aerogel is a free, open-source firmware for the Hidizs AP30 (GPL-3.0).
-Full guide: docs\ap30\Installation.md in the project repository, or
-https://github.com/mime-r/aerogel
+Free, open-source replacement firmware (GPL-3.0), based on ReChord.
+Project page and full documentation: https://github.com/mime-r/aerogel
 
-You need
-  - Windows 10 or 11, and a DATA USB cable
-  - HIFIYF18.IMG: the official AP30 firmware v1.7.8, from Hidizs.
-    Put it in this folder or in Downloads. Aerogel does not include it.
-  - A microSD card formatted FAT32 or exFAT
+EXPERIMENTAL. Use at your own risk. Not made or supported by Hidizs.
 
-Steps
-  1. Double-click Install-Aerogel.cmd and choose 1 (Install or update).
-  2. Put the player in recovery mode when asked:
-       hold D-pad RIGHT and POWER until the screen goes dark,
-       then keep holding RIGHT for about 5 seconds.
-  3. First time only: install the WinUSB driver with Zadig
-       (https://zadig.akeo.ie). The installer explains how.
-  4. Restart the player (unplug, hold POWER 15 s, press POWER).
-  5. Choose 3 (Set up the SD card) and copy your music to the card.
 
-Going back to stock: run the installer and choose 2.
-Backups of your firmware are kept in the backups folder. Keep it.
+QUICK START (Windows 10/11)
+---------------------------
+1. Get the official AP30 firmware v1.7.8 file "HIFIYF18.IMG" from Hidizs.
+   Put it in this folder (or in Downloads).
+2. Double-click Install-Aerogel.cmd and choose
+      1. Install or update Aerogel
+3. Follow the on-screen steps:
+   - recovery mode: USB plugged in, player ON, hold D-pad RIGHT + POWER
+     until the screen goes dark, keep holding RIGHT about 5 more seconds;
+   - first time only: install the WinUSB driver with Zadig
+     (https://zadig.akeo.ie, Options > List All Devices, device 2207 262D).
+4. When it says "Written and verified": unplug, hold POWER 10-15 s,
+   then press POWER.
+5. Run the installer again, choose
+      3. Set up the SD card
+   copy your music to the card, then on the player:
+      Home > More > Refresh library
 
-Do not unplug the player while the installer is writing.
+
+SD CARD
+-------
+microSD formatted FAT32 or exFAT (NTFS is not supported), one partition,
+at least 8 MB free for Aerogel's /.rechord folder.
+sd\.rechord\FONT12.BIN adds Chinese/Japanese/Korean text (optional).
+
+
+GOING BACK TO STOCK
+-------------------
+Run the installer and choose
+   2. Restore stock firmware (v1.7.8)
+Every run saves a backup of the player's firmware in the "backups" folder.
+Keep those files.
+
+
+SUPPORTED FORMATS
+-----------------
+MP3, FLAC (up to 24/192), WAV, AIFF, DSD (DSF/DFF: DSD64/128/256, played as PCM).
+Not yet: ALAC, AAC, Ogg Vorbis, Opus. Maximum sample rate 192 kHz.
+
+
+FILES
+-----
+Install-Aerogel.cmd / .ps1   the installer
+aerogel_ap30.bin             Aerogel (GPL-3.0; source at the project page)
+rkdeveloptool\               USB recovery tool (GPL-2.0), see its README.txt
+sd\.rechord\                 files for the SD card (font: SIL OFL 1.1)
+LICENSE.txt                  GNU GPL v3

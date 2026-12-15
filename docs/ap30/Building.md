@@ -1,93 +1,153 @@
-# Building Aerogel from source
+# Building Aerogel
 
-You only need this if you want to change Aerogel or build it yourself. Users
-who only install should use the release zip (see [Installation](Installation.md)).
+Aerogel is the `BOARD=ap30` target of this ReChord fork. The firmware is two
+programs:
 
-## Toolchain (Windows)
+- the **AP core** image (UI, file system, DAC, USB), linked at `0x03050000`;
+- the **Core B** image (decoders), embedded in the AP image and started by it.
 
-1. Install [MSYS2](https://www.msys2.org) and open the **UCRT64** shell.
-2. Install the packages:
+## Toolchain
 
-   ```
-   pacman -S --needed mingw-w64-ucrt-x86_64-toolchain make python
-   pacman -S mingw-w64-ucrt-x86_64-arm-none-eabi-gcc
-   ```
-
-   If the Arm package name differs in your MSYS2 version, install the ARM GNU
-   toolchain (`arm-none-eabi-gcc` and `arm-none-eabi-objcopy`) by any other
-   means and put it on `PATH`.
-3. Install Python 3.12 or later, with NumPy if you want to regenerate the DSD filters.
-
-Linux and macOS work the same way with the `arm-none-eabi` toolchain installed.
-
-## Build the firmware
-
-From the repository root, in the UCRT64 shell:
-
-```
-PYTHON=/c/Python312/python.exe ap30/tools/build.sh
-```
-
-The output is `build/ap30/aerogel_ap30.bin` plus its `.sha256` file. The script
-checks that the image is no larger than the 0x38000-byte code window and starts
-with the correct vector table.
-
-Clean the build with `ap30/tools/build.sh clean`.
-
-## Build the font (optional)
-
-`FONT12.BIN` is built from the Fusion Pixel 12px Mono BDF files:
-
-```
-python ap30/tools/font12_build.py fusion-pixel-12px-monospaced-latin.bdf FONT12.BIN
-```
-
-Use the CJK BDF files as needed. The font is under the SIL Open Font License 1.1
-(`ap30/sd/FONT12-OFL.txt`).
-
-## Regenerate the DSD filters (optional)
-
-```
-python ap30/tools/dsdfir.py
-```
-
-This rewrites `firmware/player/codecs/dsd_fir.inc`. It needs NumPy.
-
-## Build the Windows release zip
-
-1. Build `rkdeveloptool` from [rockchip-linux/rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool)
-   and apply the Echo Mini fixes with `tools/patch-rkdeveloptool-echo-mini.sh`.
-   Put `rkdeveloptool.exe` and its DLLs in one folder.
-2. Set the environment and run:
-
-   ```
-   RKDEV_DIR=/path/to/rkdeveloptool FONT12=/path/to/FONT12.BIN VERSION=v0.1.0 \
-       PYTHON=/c/Python312/python.exe ap30/tools/release.sh
-   ```
-
-The zip is written to `dist/aerogel-ap30-<version>.zip`, with its SHA-256 next to it.
-
-## Installer tests
-
-```
-ap30/installer/Install-Aerogel.ps1 -Action Image -Bin build/ap30/aerogel_ap30.bin -Stock <path to HIFIYF18.IMG> -OutDir out
-```
-
-This builds the flash image without touching a player. Compare its SHA-256 with
-an earlier build to see what changed.
-
-## Layout
-
-| Path | Contents |
+| | |
 |---|---|
-| `firmware/` | Firmware source (ReChord base, Aerogel AP30 target) |
-| `firmware/ui/screens/home_ap30.c` | AP30 home screen |
-| `firmware/drivers/wheel_ap30.c` | AP30 volume wheel |
-| `firmware/player/` | Players and codecs (Core B decodes) |
-| `ap30/installer/` | Windows installer |
-| `ap30/tools/` | Build, font and release scripts |
-| `ap30/sd/` | SD card files and the font license |
-| `docs/` | Documentation (`docs/ap30/` for the AP30) |
+| Compiler | `arm-none-eabi-gcc` 12 or newer (Arm GNU Toolchain) |
+| Build | GNU make, bash, coreutils |
+| Python | 3.8+ (build helpers). `numpy` only to regenerate the DSD filters |
+| Windows | [MSYS2](https://www.msys2.org) UCRT64 shell: `pacman -S make mingw-w64-ucrt-x86_64-arm-none-eabi-gcc python` |
+| Linux | `apt install gcc-arm-none-eabi make python3`, or the Arm GNU Toolchain tarball |
+| macOS | `brew install --cask gcc-arm-embedded` plus `make` |
 
-The Echo Mini (ReChord) build targets are unchanged. Build them as before with
-the upstream instructions in [RECHORD-README.md](../RECHORD-README.md).
+## Build
+
+```sh
+git clone https://github.com/mime-r/aerogel.git
+cd aerogel
+ap30/tools/build.sh
+```
+
+The output is `build/ap30/aerogel_ap30.bin` plus a `.sha256` file. `build.sh`
+checks that the image fits the 0x38000-byte code window and starts with the
+expected vector table.
+
+Memory map (see `firmware/firmware_ap30.ld`, `firmware/bb/bb.ld` and
+`firmware/player/ipc_shared.h`):
+
+| Region | Range | Use |
+|---|---|---|
+| FW_CODE | `0x03050000–0x03081000` | AP `.vectors .text .data` |
+| (hole) | `0x03081000–0x03083000` | boot ROM workspace, overwritten at boot. Must stay unused |
+| FW_CODE2 | `0x03083000–0x03088000` | AP `.text2` (theme, art, JPEG) |
+| BCODE | `0x01000000–0x01014000` | Core B code (80 KB) |
+| file rings | `0x01014000–0x01020000` | file read-ahead, 32 + 16 KB |
+| ctrl / PCM | `0x01020000–0x01031000` | IPC block, 64 KB PCM ring |
+| BB_RAM | `0x01031000–0x01060000` | Core B data and decoder work buffer |
+
+## Install your build
+
+On Windows, flash it with the installer (it accepts any Aerogel build):
+
+```powershell
+ap30\installer\Install-Aerogel.ps1 -Action Install -Bin build\ap30\aerogel_ap30.bin
+```
+
+`ap30\installer\` needs `rkdeveloptool\` next to the script (copy it from a
+release zip, or build it as below).
+
+To check the image without a player:
+
+```powershell
+ap30\installer\Install-Aerogel.ps1 -Action Image -Bin build\ap30\aerogel_ap30.bin -OutDir out
+```
+
+## Host tests
+
+The ReChord host tests still run (`make test`, see
+[docs/RECHORD-README.md](../RECHORD-README.md)). Aerogel's new code (DSD,
+AIFF, progressive JPEG) was checked with host harnesses that decode
+synthetic files.
+
+## rkdeveloptool
+
+The installer uses
+[rockchip-linux/rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool)
+(GPL-2.0) with the patch in `tools/patch-rkdeveloptool-echo-mini.sh`. The
+patch sets a finite USB timeout and 32-sector transfers, which the RKnanoD
+maskrom needs. Build it on Windows in MSYS2 UCRT64:
+
+```sh
+pacman -S git autoconf automake libtool pkgconf mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb
+git clone https://github.com/rockchip-linux/rkdeveloptool.git
+cd rkdeveloptool
+bash /path/to/aerogel/tools/patch-rkdeveloptool-echo-mini.sh
+autoreconf -i && ./configure && make
+# ship rkdeveloptool.exe with libusb-1.0.dll, libstdc++-6.dll,
+# libgcc_s_seh-1.dll, libwinpthread-1.dll from /ucrt64/bin
+```
+
+Linux and macOS builds work the same way (`libusb-1.0-0-dev` / `brew install libusb`).
+
+## Manual install (Linux / macOS / advanced)
+
+> [!CAUTION]
+> These are raw writes to the player's flash. Make the backup first and
+> read every command before you run it. Never use `db`, `ul`, `ef` or `gpt`.
+
+1. Build the image to write. PowerShell 7 (`pwsh`) runs the installer's
+   offline mode on any OS:
+
+   ```sh
+   pwsh ap30/installer/Install-Aerogel.ps1 -Action Image \
+        -Stock HIFIYF18.IMG -Bin build/ap30/aerogel_ap30.bin -OutDir out
+   ```
+
+   This gives `out/image_sectors.bin`: 781 sectors, to be written at LBA 1.
+
+2. Put the player into maskrom mode, then:
+
+   ```sh
+   rkdeveloptool ld                         # must list Maskrom 2207:262d
+   rkdeveloptool td                         # Test Device OK
+   rkdeveloptool rl 0 57344 fw1-backup.bin  # back up firmware slot 1 (28 MB)
+   cmp <(head -c 29360128 HIFIYF18.IMG) fw1-backup.bin && echo stock-v1.7.8
+   rkdeveloptool wl 1 out/image_sectors.bin
+   rkdeveloptool rl 1 781 readback.bin && cmp readback.bin out/image_sectors.bin && echo OK
+   ```
+
+   Only continue past the backup if the player is stock v1.7.8 (the `cmp`
+   prints `stock-v1.7.8`) or already runs Aerogel.
+
+3. To go back to stock: `rkdeveloptool wl 0 fw1-backup.bin` (your own backup),
+   or write the first 29360128 bytes of `HIFIYF18.IMG` at LBA 0.
+
+## Releasing
+
+```sh
+ap30/tools/build.sh
+RKDEV_DIR=/path/to/rkdeveloptool-win FONT12=/path/to/FONT12.BIN VERSION=v0.1.0 ap30/tools/release.sh
+# -> dist/aerogel-ap30-v0.1.0.zip
+```
+
+`FONT12.BIN` is built from the
+[Fusion Pixel 12px monospaced (zh_hans) BDF](https://github.com/TakWolf/fusion-pixel-font/releases):
+
+```sh
+python3 ap30/tools/font12_build.py fusion-pixel-12px-monospaced-zh_hans.bdf FONT12.BIN
+```
+
+## Source layout (AP30-specific parts)
+
+| Path | |
+|---|---|
+| `ap30/installer/` | Windows installer |
+| `ap30/tools/` | build, release, font and DSD filter scripts |
+| `firmware/firmware_ap30.ld` | AP linker script for the AP30 |
+| `firmware/ui/screens/home_ap30.c`, `vol_osd_ap30.c` | AP30 home screen, volume overlay |
+| `firmware/drivers/wheel_ap30.c` | volume wheel |
+| `firmware/drivers/cs43131.c` | CS43131/CS43198 DAC, async volume |
+| `firmware/drivers/font12.c` | SD-card CJK font |
+| `firmware/drivers/usb_dac_rknanoc.c` | UAC2 USB DAC |
+| `firmware/player/codecs/dsd.c` | DSF/DFF → PCM |
+| `firmware/player/codecs/wav.c` | WAV + AIFF |
+| `firmware/services/art_embed.c`, `jpeg_small.c` | album art |
+
+Hardware findings: [Hardware.md](Hardware.md).

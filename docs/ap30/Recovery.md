@@ -1,51 +1,73 @@
 # Recovery and going back to stock
 
-## Your safety net
+## Why the AP30 is hard to brick
 
-- The installer saves a copy of the player's firmware in `backups\` before every
-  write. Keep this folder.
-- The player's **recovery (maskrom) mode** lives in the chip's ROM. No firmware
-  can change it. If the player will not start, you can always enter maskrom and
-  flash again.
-- The installer never erases the chip and never touches the music area or the SD
-  card.
+The AP30's chip (Rockchip RKnanoD) has a recovery mode called **maskrom**,
+built into its read-only ROM. No firmware, stock or Aerogel, can overwrite
+it. Even when the firmware area is empty or corrupt, the key combination
+brings up maskrom, and the installer can rewrite the firmware.
 
-## Back to stock
+Aerogel also only ever changes **firmware slot 1** (sectors 1 to 0x30D,
+about 400 KB). The stock firmware's second slot stays untouched.
 
-1. Connect the player in maskrom mode (see [Installation](Installation.md), step 4).
-2. Run the installer and choose **2. Restore stock firmware (v1.7.8)**.
-3. Follow the restart steps.
+## Back to stock (normal case)
 
-The installer checks that the player runs Aerogel, saves a backup, and writes
-back only the stock firmware sectors.
+1. Run `Install-Aerogel.cmd`.
+2. Choose **2. Restore stock firmware (v1.7.8)**.
+3. Put the player into maskrom mode (D-pad Right + Power until dark, keep
+   holding Right about 5 s).
+4. Confirm. The installer backs up the current state, writes the stock
+   sectors from your `HIFIYF18.IMG` and verifies them.
+5. Unplug, hold Power 10 to 15 s, then press Power. The stock Hidizs firmware boots.
 
-## Last resort: full rewrite
+Your SD card is not changed. Aerogel's `/.rechord` folder stays on it and
+can be deleted.
 
-If option 2 refuses (for example, the player runs firmware that is neither
-Aerogel nor stock), choose **6. Restore stock firmware (full rewrite)**. It
-rewrites the whole firmware slot with stock v1.7.8. You must type `YES` to confirm.
+## Full rewrite (when option 2 refuses)
 
-## Restore from a backup
+If the player holds something the installer does not recognise, for example
+after an interrupted third-party flash, use **6. Restore stock firmware
+(full rewrite)**. It writes the complete v1.7.8 firmware slot 1 (57344
+sectors, 28 MB), after you type `YES`. A backup of the current contents is
+saved first.
 
-The installer can write any backup it made back to the player:
+## Restoring a backup
 
+Every install, restore and backup saves the player's firmware slot as
+`backups\ap30-fw1-<state>-<date>.bin` next to the installer. To write one
+back exactly:
+
+```powershell
+.\Install-Aerogel.ps1 -Action RestoreBackup -BackupFile .\backups\ap30-fw1-stock-20261215-120000.bin
 ```
-Install-Aerogel.ps1 -Action RestoreBackup -BackupFile backups\ap30-fw1-<name>.bin
-```
 
-Backups are 28 MB and always the size of the firmware slot. Other files are
-refused.
+## Getting out of maskrom mode
 
-## The player will not start at all
+Maskrom mode has no screen output. To leave it:
 
-1. Unplug USB. Hold POWER for 15 seconds.
-2. Press POWER.
-3. If it still shows nothing, enter maskrom (hold RIGHT and POWER on USB until
-   the screen goes dark, then keep holding RIGHT for about 5 seconds).
-4. Run the installer and choose **2** (or **6** if 2 refuses).
+1. Unplug USB.
+2. Hold **Power for 10 to 15 s** until the player is fully off.
+3. Press **Power**.
 
-## After a restore
+## The player looks dead
 
-- Your music and the SD card are unchanged.
-- Aerogel's files on the card (`/.rechord`) stay where they are. You can delete
-  that folder yourself if you no longer want it.
+- **Black screen, no response:** hold Power for 15 s, then press Power. If
+  it is on USB, the PC may show it as a maskrom device (2207:262D). In that
+  case it is in recovery mode, so run the installer.
+- **The battery is empty:** charge for 30 minutes before trying again.
+  Maskrom over USB works on a low battery, but booting needs some charge.
+- **Aerogel boots but crashes at once:** enter maskrom and install again
+  (option 1), or restore stock (option 2). A crash screen or the
+  `/.rechord/LOG` file on the SD card helps with a bug report.
+- **Nothing on USB in any mode:** try another cable and port, then redo the
+  key combination slowly. Hold Right through the moment the screen goes off,
+  and keep holding it.
+
+## What the installer never does
+
+- erase the flash (`ef`), download a boot loader (`db` / `ul`) or change
+  the partition layout;
+- write outside firmware slot 1;
+- write without reading the whole slot back first and saving a backup;
+- write over firmware it does not recognise, unless you ask for the full
+  rewrite and type `YES`.

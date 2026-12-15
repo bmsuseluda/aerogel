@@ -103,6 +103,25 @@ void theme_layout_defaults(theme_layout_t *l)
     l->np_mode_y = 148;
     l->np_vol_y = 162;
     l->np_vol_h = 2;
+#ifdef BOARD_AP30
+    /* AP30 canvas 270 x 216: roomier rows, text clear of the rounded
+     * corners, Now Playing spread over the taller screen. */
+    l->pad = 10;
+    l->title_h = 20;
+    l->item_h = 18;
+    l->home_bar_y = 196;
+    l->home_bar_h = 16;
+    l->np_title_y = 32;
+    l->np_artist_y = 48;
+    l->np_state_y = 64;
+    l->np_info_y = 80;
+    l->np_bar_y = 100;
+    l->np_bar_h = 3;
+    l->np_time_y = 110;
+    l->np_mode_y = 184;
+    l->np_vol_y = 204;
+    l->np_vol_h = 3;
+#endif
 }
 
 static int parse_int(const char *s, int len, int *out)

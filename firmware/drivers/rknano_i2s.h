@@ -34,6 +34,9 @@ void cru_rst(int rst_id, int assert);
 void grf_iomux(int port, int pin, int func);
 void dac_gpio_out(int port, int pin, int level);
 void dac_gpio_input(int port, int pin);
+#ifdef BOARD_AP30
+void ap30_gpio_out(int port, int pin, int level);
+#endif
 
 /* ---- clock tree + I2S1 setup (moved verbatim; names kept) --------------- */
 

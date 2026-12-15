@@ -11,6 +11,7 @@
  * The codec instance state is carved from a static pool (no malloc on the
  * target).
  */
+#include "vol_range.h"
 #include "player.h"
 #include "codec.h"
 #include "codecs/codec_registry.h"
@@ -27,7 +28,7 @@
 #define PLAYER_PUMP_ROUNDS      8     /* bounded pump loop per process()  */
 /* PLAYER_PATH_MAX is the public path capacity (player.h) — the queues, the
  * resolver call and track_info_t.path share it. */
-#define PLAYER_VOL_MIN_DB       (-60)
+#define PLAYER_VOL_MIN_DB       (VOL_OFF_DB)   /* vol_range.h: -90, then -inf */
 #define PLAYER_VOL_MAX_DB       20
 
 typedef struct
@@ -124,6 +125,10 @@ static int (*s_resolve)(uint16_t idx, char *path, int cap);
 extern const codec_t codec_wav;
 extern const codec_t codec_mp3;
 extern const codec_t codec_flac;
+extern const codec_t codec_dsf;
+extern const codec_t codec_aiff;
+extern const codec_t codec_aif;
+extern const codec_t codec_dff;
 
 /* ---- tiny libc-free helpers ---- */
 
@@ -442,6 +447,7 @@ static int open_codec_only(const char *path)
     fmt.sample_rate = 44100;
     fmt.channels = 2;
     fmt.bits = 16;
+    fmt.dsd_rate = 0;
     if (c->format != 0 && c->format(codec_state(), &fmt) < 0) {
         close_codec_only();
         ipc_b_note_open_failed(path, PLAYER_ERR);
@@ -504,6 +510,7 @@ static int open_codec_only(const char *path)
     g.track.total_samples = g.total_samples;
     g.track.bits = g.fmt.bits;
     g.track.sample_rate = g.fmt.sample_rate;
+    g.track.dsd_rate = g.fmt.dsd_rate;
     str_copy(g.track.path, (unsigned)sizeof(g.track.path), path);
     title_from_path(g.track.title, (unsigned)sizeof(g.track.title), path);
 
@@ -789,10 +796,16 @@ static int advance_to(const char *path, int hard)
      * timestamp). The per-track frame baseline is set below. */
     g.base_ms = 0;
 
+    /* Bit depth only matters when the AP decodes: Core B always writes
+     * 32-bit left-justified frames to the PCM ring and learns the depth from
+     * the stream itself (no bits field crosses the IPC), and the DAC's ASP
+     * word is fixed at 32 bits. So with B decoding, a 16 <-> 24-bit change
+     * inside an album stays gapless instead of a stop + 185 ms relock
+     * (field report: gaps between tracks on mixed-depth albums). */
     same_fmt = prev_valid &&
                prev.sample_rate == g.fmt.sample_rate &&
                prev.channels    == g.fmt.channels &&
-               prev.bits        == g.fmt.bits;
+               (prev.bits == g.fmt.bits || ipc_b_b_decodes());
 
     if (hard || !same_fmt) {
         emit(PLAYER_EV_TRACK);
@@ -911,6 +924,10 @@ int player_init(void)
     player_register_codec(codec_wav.extensions, &codec_wav);
     player_register_codec(codec_mp3.extensions, &codec_mp3);
     player_register_codec(codec_flac.extensions, &codec_flac);
+    player_register_codec(codec_dsf.extensions, &codec_dsf);
+    player_register_codec(codec_aiff.extensions, &codec_aiff);
+    player_register_codec(codec_aif.extensions, &codec_aif);
+    player_register_codec(codec_dff.extensions, &codec_dff);
 
     return ipc_b_init();
 }
@@ -1329,6 +1346,11 @@ void player_set_bluetooth_level(int louder)
     ipc_b_set_bluetooth_level(louder ? 1 : 0);
 }
 
+void player_set_gain(int high)
+{
+    ipc_b_set_gain(high ? 1 : 0);
+}
+
 void player_seed_shuffle(uint32_t seed)
 {
     playlist_seed(&g.list, seed);
@@ -1364,7 +1386,9 @@ int player_get_track(track_info_t *out)
         return PLAYER_ERR_EMPTY;
 
     *out = g.track;
-    out->playlist_pos = playlist_position(&g.list);      /* BRNOMT-90: "i/N" */
+    /* "i/N" shows the track's place in the album/list as loaded, not its
+     * place in the shuffled queue (field request: 13/958, not 2/958). */
+    out->playlist_pos = playlist_orig_position(&g.list);
     out->playlist_count = playlist_count(&g.list);
     return PLAYER_OK;
 }

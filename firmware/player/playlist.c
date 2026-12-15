@@ -106,6 +106,22 @@ int playlist_position(const playlist_t *pl)
     return pl->pos + 1;
 }
 
+int playlist_orig_position(const playlist_t *pl)
+{
+    int i;
+    uint16_t cur;
+
+    if (pl == 0 || pl->pos < 0 || pl->pos >= pl->n)
+        return 0;
+    cur = pl->order[pl->pos];
+    if (pl->orig[pl->pos] == cur)
+        return pl->pos + 1;             /* unshuffled: same place */
+    for (i = 0; i < pl->n; i++)
+        if (pl->orig[i] == cur)
+            return i + 1;
+    return pl->pos + 1;
+}
+
 uint16_t playlist_current(const playlist_t *pl)
 {
     if (pl == 0 || pl->pos < 0 || pl->pos >= pl->n)
@@ -127,6 +143,10 @@ int playlist_advance(playlist_t *pl)
     }
     if (pl->repeat == PLAYLIST_REPEAT_ALL) {
         pl->pos = 0;
+        /* New lap, new order. order[0] stays: it is what peek_next()
+         * already handed to the gapless pre-open. */
+        if (pl->shuffle)
+            shuffle_range(pl, 1);
         return 0;
     }
     return -1;                          /* end of list, repeat off */
@@ -175,6 +195,8 @@ int playlist_next_manual(playlist_t *pl)
     }
     if (pl->repeat == PLAYLIST_REPEAT_ALL) {
         pl->pos = 0;
+        if (pl->shuffle)
+            shuffle_range(pl, 1);       /* new lap, new order */
         return 0;
     }
     return -1;

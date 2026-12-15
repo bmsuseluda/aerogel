@@ -58,7 +58,7 @@ static void test_queue_fifo(void)
 
     /* Invalid event types are rejected. */
     CHECK(input_push(KEY_NONE, 0) == INPUT_ERR_ARG);
-    CHECK(input_push(KEY_MENU + 1, 0) == INPUT_ERR_ARG);
+    CHECK(input_push(KEY_PLAYING + 1, 0) == INPUT_ERR_ARG);
     CHECK(input_push(-1, 0) == INPUT_ERR_ARG);
 
     CHECK(input_push(KEY_UP, 100) == INPUT_OK);

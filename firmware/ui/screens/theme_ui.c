@@ -8,8 +8,10 @@
 #include "../internal/hal.h"
 #include "../../theme/theme_pkg.h"
 #include "../../theme/theme_runtime.h"
+#ifndef BOARD_AP30
 #include "../../services/art_pack.h"
 #include "../../services/audio_scope.h"
+#endif
 #include "../../services/bt_link.h"
 #include "../../player/ipc_b.h"
 #include "../../services/rechord_files.h"
@@ -22,6 +24,7 @@ static int      s_active;
 /* Album-art bridge: the engine reads this palette and calls draw(); the
  * service owns the pack and the streaming. Refreshed on every fill_state
  * (plain getters, no I/O). */
+#ifndef BOARD_AP30
 static theme_skin_art_t s_art_src;
 
 static int art_draw(int x, int y, int large)
@@ -48,10 +51,13 @@ static void art_source_sync(void)
     s_art_src.draw = art_draw;
     theme_skin_set_art(&s_art_src);
 }
+#endif
 
 /* The state holds pointers into this track; it must outlive fill_state() and
  * the draw that follows. One screen draws at a time. */
+#ifndef BOARD_AP30
 static track_info_t s_track;
+#endif
 
 const char *theme_ui_path(theme_ui_screen_t id)
 {
@@ -97,6 +103,7 @@ void theme_ui_note_input(void)
 }
 
 /* Audio tap, refreshed at most once per tick however many screens ask. */
+#ifndef BOARD_AP30
 static audio_scope_t s_scope;
 static unsigned      s_scope_ms;
 
@@ -116,12 +123,17 @@ static void scope_update(void)
     else
         audio_scope_idle(&s_scope, dt);
 }
+#endif
 
 void theme_ui_fill_state(theme_skin_state_t *st, const char *heading)
 {
     if (st == 0)
         return;
     memset(st, 0, sizeof *st);
+#ifdef BOARD_AP30
+    (void)heading;               /* AP30 has no skins: nothing reads this */
+    return;
+#else
     art_source_sync();
     st->playing = player_get_state() == PLAYER_PLAYING;
     st->paused = player_get_state() == PLAYER_PAUSED;
@@ -164,6 +176,7 @@ void theme_ui_fill_state(theme_skin_state_t *st, const char *heading)
         st->playlist_pos = s_track.playlist_pos;
         st->playlist_count = s_track.playlist_count;
     }
+#endif
 }
 
 void theme_ui_draw(const theme_skin_state_t *st, int sel, int top)

@@ -29,11 +29,21 @@
  * Hidizs AP30: JADARD JD9853 240x320 panel in landscape (MADCTL 0xA0),
  * 296 x 240 visible; logical column x is panel column x + 24, rows map
  * 1:1 (ap30/docs/HARDWARE.md, confirmed on the device 2026-12-14).
+ *
+ * The glass has ~40 px rounded corners, so the UI gets a corner-safe
+ * viewport: inset AP30_SAFE_X / AP30_SAFE_Y on every side (a corner of the
+ * inset rectangle sits on the arc when inset >= 0.29 * radius). The border
+ * outside it is cleared black once at init and never drawn again.
  */
-#define DISPLAY_W 296
-#define DISPLAY_H 240
-#define PANEL_ROW_OFFSET 0
-#define PANEL_COL_OFFSET 24
+#define AP30_PANEL_W 296
+#define AP30_PANEL_H 240
+#define AP30_PANEL_X0 24      /* controller column of visible x = 0 */
+#define AP30_SAFE_X 13
+#define AP30_SAFE_Y 12
+#define DISPLAY_W (AP30_PANEL_W - 2 * AP30_SAFE_X)   /* 270 */
+#define DISPLAY_H (AP30_PANEL_H - 2 * AP30_SAFE_Y)   /* 216 */
+#define PANEL_ROW_OFFSET AP30_SAFE_Y
+#define PANEL_COL_OFFSET (AP30_PANEL_X0 + AP30_SAFE_X)
 #define DISPLAY_ROW_BYTES (DISPLAY_W * 2)
 #else
 /* Screen width in pixels (hardware contract: 320 px, x range 0..0x13F). */
@@ -112,6 +122,8 @@ void display_bitmap1(int x, int y, int w, int h, int stride,
  * extracted hardware row mapping, see PANEL_ROW_OFFSET above).
  */
 void display_flush_rows(int y0, int y1);
+/* Called every 16 rows during a flush (audio refill), or NULL. */
+extern void (*display_pump)(void);
 
 /* Flush an inclusive rect. The panel's CASET/RASET windows make a partial
  * column range free, so a skin can refresh only its animated primitives

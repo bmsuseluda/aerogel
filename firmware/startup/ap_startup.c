@@ -46,6 +46,10 @@ void Default_Handler(void)
  * our 256-aligned vector table, barriers, then main. The ROM does not set
  * VTOR - the reference writes it explicitly and so do we. */
 #define SCB_VTOR (*(volatile uint32_t *)0xE000ED08u)
+#ifdef BOARD_AP30
+#define AP_STACK_WORDS (10u * 1024u / 4u)
+uint32_t ap_stack[AP_STACK_WORDS] __attribute__((aligned(8)));
+#endif
 void PowerOn_Reset(void) __attribute__((noreturn, used));
 void PowerOn_Reset(void)
 {
@@ -80,7 +84,17 @@ void PowerOn_Reset(void)
         *p++ = 0;
     SCB_VTOR = (uint32_t)&ap_vectors;   /* our table, 256-aligned */
     __asm__ volatile("dsb; isb" ::: "memory");
+#ifdef BOARD_AP30
+    /* AP30 field crashes: something that is NOT the CPU (a DWT watchpoint
+     * saw no CPU write) zeroes words around 0x03003C54 / 0x03003CCC — a
+     * DMA engine the ROM or loader left pointing there. Run on a stack in
+     * .bss instead; the old zone is left unused. */
+    __asm__ volatile("mov sp, %0\n"
+                     "bl  Main\n"
+                     :: "r"(&ap_stack[AP_STACK_WORDS]) : "memory");
+#else
     Main();
+#endif
 #ifdef AP_CHAIN_REF
     /* ENTRY test (make entry-img): hand the ROM's r0-r3 to the reference's
      * reset (veneer -> its startup 0x030500E4, which redoes SP/IRQ/data/bss/

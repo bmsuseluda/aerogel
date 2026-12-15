@@ -44,6 +44,7 @@
 extern const codec_t codec_wav;
 extern const codec_t codec_mp3;
 extern const codec_t codec_flac;
+extern const codec_t codec_dsf;
 
 extern uint32_t __bb_stack_top;
 void bb_reset(void);
@@ -143,6 +144,8 @@ static const codec_t *codec_by_id(uint32_t id)
         return &codec_mp3;
     if (id == 2u)
         return &codec_flac;
+    if (id == 3u)
+        return &codec_dsf;     /* DSF and DFF: dsd.c sniffs the magic */
     return &codec_wav;
 }
 

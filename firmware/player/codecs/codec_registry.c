@@ -11,7 +11,7 @@
 #include "player.h"            /* player_register_codec, PLAYER_OK/ERR    */
 #include "codec_registry.h"
 
-#define CODEC_REGISTRY_MAX 8
+#define CODEC_REGISTRY_MAX 16
 
 typedef struct
 {

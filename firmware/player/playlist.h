@@ -53,6 +53,9 @@ int playlist_load(playlist_t *pl, const uint16_t *idx, int n, int start);
 
 int      playlist_count(const playlist_t *pl);
 int      playlist_position(const playlist_t *pl);   /* 1-based, 0 when empty */
+/* 1-based position of the current track in the list's ORIGINAL (unshuffled)
+ * order, e.g. its place in the album; 0 when empty. */
+int      playlist_orig_position(const playlist_t *pl);
 uint16_t playlist_current(const playlist_t *pl);    /* PLAYLIST_IDX_NONE if none */
 
 /* Advance to the next track at end-of-stream, honouring repeat:

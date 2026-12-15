@@ -34,5 +34,9 @@ uint32_t sd_sectors(void);           /* 0 = not initialized */
 int sd_is_hc(void);
 int sd_bus_width(void);
 int sd_read(uint32_t lba, uint32_t count, void *buf);
+#ifdef BOARD_AP30
+/* AP30 only: the card holds Aerogel's files (internal storage is raw NAND). */
+int sd_write(uint32_t lba, uint32_t count, const void *buf);
+#endif
 
 #endif

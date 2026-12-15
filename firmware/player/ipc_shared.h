@@ -5,11 +5,17 @@
  * (community/sdks/.../Scatter/B_Core.sct): Core B runs code from HIGHRAM0 and
  * keeps its data in 0x01020000..0x01060000 (up to HIFIACC). So:
  *
- *   0x01000000..0x01020000   B code (HIGHRAM0, 128 KiB)
+ *   0x01000000..0x01014000   B code (HIGHRAM0, capped at 80 KiB by bb.ld)
+ *   0x01014000..0x0101C000   A->B file ring (shared; free HIGHRAM0 tail)
+ *   0x0101C000..0x01020000   A->B pre-open ring (shared)
  *   0x01020000..0x01021000   control block (shared)
- *   0x01021000..0x01029000   A->B file ring (shared)
- *   0x01030000..0x01040000   PCM ring (phase 3c)
- *   0x01040000..0x01060000   B .data/.bss (decode pool) + stack
+ *   0x01021000..0x01031000   PCM ring (phase 3c)
+ *   0x01031000..0x01060000   B .data/.bss (decode pool) + stack (188 KiB)
+ *
+ * The file rings live in the unused tail of the code RAM (the AP copies only
+ * the image length there) so Core B's data region is one 188 KiB block: the
+ * FLAC pool must hold a whole 16384-sample stereo block (128 KiB window) for
+ * 176.4/192 kHz files encoded with the subset's largest block size.
  *
  * Phase 3c: Core B decodes and is the PCM-ring PRODUCER (writes IPC_SH_WR);
  * the AP keeps the DAC/I2S bring-up and drains the ring in its TX ISR
@@ -24,13 +30,14 @@
 #include <stdint.h>
 
 #define IPC_SHARED_BASE   0x01020000u
-#define IPC_RING_BASE     0x01030000u
+#define IPC_RING_BASE     0x01021000u
+#define IPC_BB_DATA_BASE  0x01031000u   /* = bb.ld BB_RAM ORIGIN */
 #define IPC_RING_BYTES    (64u * 1024u)
 #define IPC_RING_MASK     (IPC_RING_BYTES - 1u)
 
 _Static_assert(IPC_RING_BASE >= IPC_SHARED_BASE + 0x1000u,
                "PCM ring must sit above the control block");
-_Static_assert(IPC_RING_BASE + IPC_RING_BYTES <= 0x01040000u,
+_Static_assert(IPC_RING_BASE + IPC_RING_BYTES <= IPC_BB_DATA_BASE,
                "PCM ring must stay below Core B's .data/.bss region");
 _Static_assert((IPC_RING_BYTES & IPC_RING_MASK) == 0u, "ring must be pow2");
 
@@ -148,26 +155,24 @@ _Static_assert((IPC_RING_BYTES & IPC_RING_MASK) == 0u, "ring must be pow2");
 #define IPC_BS_ERROR      3u
 
 /* ---- file ring ---- */
-#define IPC_FILE_BASE     0x01021000u
+#define IPC_BB_CODE_END   0x01014000u   /* = bb.ld BCODE end */
+#define IPC_FILE_BASE     0x01014000u
 #define IPC_FILE_BYTES    (32u * 1024u)
 #define IPC_FILE_MASK     (IPC_FILE_BYTES - 1u)
 
-_Static_assert(IPC_FILE_BASE >= IPC_SHARED_BASE + 0x1000u,
-               "file ring must sit above the 4 KiB control block");
-_Static_assert(IPC_FILE_BASE + IPC_FILE_BYTES <= IPC_RING_BASE,
-               "file ring must stay below the PCM ring");
+_Static_assert(IPC_FILE_BASE >= IPC_BB_CODE_END,
+               "file ring must sit above Core B's code");
 
 /* ---- pre-open ring (BRNOMT-73) ---- */
-/* Fits the free gap between the file ring and the PCM ring
- * (0x01029000..0x01030000), so the memory map below Core B is unchanged. */
-#define IPC_FILE2_BASE     0x01029000u
+/* Directly after the file ring, up to the control block. */
+#define IPC_FILE2_BASE     0x0101C000u
 #define IPC_FILE2_BYTES    (16u * 1024u)
 #define IPC_FILE2_MASK     (IPC_FILE2_BYTES - 1u)
 
 _Static_assert(IPC_FILE2_BASE >= IPC_FILE_BASE + IPC_FILE_BYTES,
                "pre-open ring must follow the current file ring");
-_Static_assert(IPC_FILE2_BASE + IPC_FILE2_BYTES <= IPC_RING_BASE,
-               "pre-open ring must stay below the PCM ring");
+_Static_assert(IPC_FILE2_BASE + IPC_FILE2_BYTES <= IPC_SHARED_BASE,
+               "pre-open ring must stay below the control block");
 _Static_assert((IPC_FILE2_BYTES & IPC_FILE2_MASK) == 0u,
                "pre-open ring must be pow2");
 

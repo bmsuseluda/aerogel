@@ -77,7 +77,11 @@ int menu_page_size(void)
 
 void menu_draw_item(int y, const char *label, const char *value, bool selected)
 {
+#ifdef BOARD_AP30
+    int vy = y + (THEME_ITEM_H - THEME_FONT_H) / 2;   /* centred in the row */
+#else
     int vy = y + THEME_TEXT_YOFF;
+#endif
     uint16_t row_bg = THEME_COLOR_BG;
     uint16_t label_fg = THEME_COLOR_DIM;
     uint16_t value_fg = THEME_COLOR_FG;
@@ -97,7 +101,7 @@ void menu_draw_item(int y, const char *label, const char *value, bool selected)
                       label ? label : "",
                       label_fg, row_bg);
     if (value && value[0] != '\0') {
-        int x = DISPLAY_W - THEME_PAD - THEME_TEXT_W((int)strlen(value));
+        int x = DISPLAY_W - THEME_PAD - THEME_TEXT_W(font_cells(value));
         if (x < THEME_PAD)
             x = THEME_PAD;
         display_draw_text(x, vy, value, value_fg, row_bg);
@@ -127,7 +131,7 @@ void menu_draw(const menu_model_t *model, const menu_view_t *view)
         const char *st = model->status_text();
 
         if (st != 0 && st[0] != '\0') {
-            int tx = DISPLAY_W - THEME_PAD - THEME_TEXT_W((int)strlen(st));
+            int tx = DISPLAY_W - THEME_PAD - THEME_TEXT_W(font_cells(st));
 
             if (tx > THEME_PAD)
                 display_draw_text(tx, THEME_TITLE_TEXT_Y + THEME_TEXT_YOFF,

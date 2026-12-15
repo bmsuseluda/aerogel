@@ -56,3 +56,13 @@ stubs.d
 interrupt2.d
 kb.sqlite3
 store_dump.bin
+
+# Aerogel AP30: device logs, release output, stock firmware and player dumps
+/log/
+firmware/log/
+dist/
+/work/
+/backups/
+*.IMG
+ap30-fw1-*.bin
+ap30-maskrom-*.bin

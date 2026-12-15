@@ -84,6 +84,10 @@ void dac_pdn_up(uint8_t mask);
  * With 0x090003 = 0xEC (PCM_VOL_BEQA=1) channel A's value drives both
  * channels; the stock writes both registers anyway (FUN_03055f28). */
 void dac_volume_set(uint8_t atten);              /* = ref FUN_03055f28    */
+/* Non-blocking volume write (AP30 single chip, polled USB DAC loop):
+ * start returns 0 while one is in flight; poll advances it, nonzero = busy. */
+int dac_volume_async(uint8_t atten);
+int dac_volume_async_poll(void);
 /* Soft ramp between two attenuation codes: ref FUN_03055f48 semantics
  * (step 6 codes = 3 dB, 2 ms apart, click-free fade). */
 void dac_volume_ramp(uint8_t from, uint8_t to);  /* = ref FUN_03055f48    */

@@ -65,6 +65,8 @@ typedef struct
     int bits;          /* SOURCE bits per sample (16/24/32); the decoded
                         * samples are always int32 left-justified above    */
     long total_samples; /* exact decoder sample count (0 = unknown)         */
+    long dsd_rate;      /* DSD source bit rate per channel (DSD64 = 2822400);
+                         * 0 = PCM source. The stream itself is PCM.        */
 } codec_format_t;
 
 /* Optional gapless info returned by codec_t::gapless(). NULL == not

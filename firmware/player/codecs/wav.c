@@ -44,6 +44,7 @@ typedef struct
     int         bits;          /* container bits: 8/16/24/32              */
     int         bytes;         /* bits / 8                                */
     int         block_align;   /* bytes per frame = channels * bytes      */
+    int         big;           /* AIFF: big-endian samples (8-bit signed)  */
 } wav_state_t;
 
 static uint32_t rd_u32le(const uint8_t *b)
@@ -80,10 +81,96 @@ static long read_fully(codec_io_t *io, uint8_t *buf, long len)
     return got;
 }
 
+static uint32_t rd_u32be(const uint8_t *b)
+{
+    return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) |
+           ((uint32_t)b[2] << 8) | (uint32_t)b[3];
+}
+
+/* AIFF / AIFC (uncompressed "NONE" big-endian, or "sowt" little-endian):
+ * FORM <size> AIFF|AIFC, then COMM (channels u16, frames u32, bits u16,
+ * rate as an 80-bit IEEE extended) and SSND (offset u32, block u32, data). */
+static int aiff_open(wav_state_t *st, int aifc, long file_size)
+{
+    uint8_t ch[8], comm[24];
+    int have_comm = 0, have_data = 0;
+    long i;
+
+    for (i = 0; i < 1024 && !(have_comm && have_data); i++) {
+        uint32_t csize;
+        long body;
+
+        if (read_fully(st->io, ch, 8) != 8)
+            break;
+        csize = rd_u32be(ch + 4);
+        body = cio_tell(st->io);
+        if (body < 0 || csize > 0x7FFFFFFFu)
+            return CODEC_ERR_FORMAT;
+        if (tag_eq(ch, "COMM")) {
+            long want = csize < sizeof comm ? (long)csize : (long)sizeof comm;
+            unsigned channels, bits, e;
+            uint32_t hi, lo;
+            int shift;
+
+            if (csize < 18 || read_fully(st->io, comm, want) != want)
+                return CODEC_ERR_FORMAT;
+            channels = (unsigned)comm[0] << 8 | comm[1];
+            bits = (unsigned)comm[6] << 8 | comm[7];
+            e = ((unsigned)comm[8] << 8 | comm[9]) & 0x7FFFu;
+            hi = rd_u32be(comm + 10);
+            lo = rd_u32be(comm + 14);
+            shift = 16383 + 31 - (int)e;          /* integer part of mantissa */
+            st->sample_rate = (shift < 0 || shift > 31) ? 0 : (long)(hi >> shift);
+            (void)lo;
+            st->big = 1;
+            if (aifc) {
+                if (csize < 22)
+                    return CODEC_ERR_FORMAT;
+                if (tag_eq(comm + 18, "sowt"))
+                    st->big = 0;
+                else if (!tag_eq(comm + 18, "NONE"))
+                    return CODEC_ERR_UNSUPPORTED;  /* compressed/float AIFC */
+            }
+            if (bits != 8 && bits != 16 && bits != 24 && bits != 32)
+                return CODEC_ERR_UNSUPPORTED;
+            if (channels != 1 && channels != 2)
+                return CODEC_ERR_UNSUPPORTED;
+            if (st->sample_rate <= 0 || st->sample_rate > 192000)
+                return CODEC_ERR_UNSUPPORTED;
+            st->channels = (int)channels;
+            st->bits = (int)bits;
+            st->bytes = (int)bits / 8;
+            st->block_align = (int)channels * st->bytes;
+            have_comm = 1;
+        } else if (tag_eq(ch, "SSND")) {
+            uint8_t ss[8];
+            long dsz;
+
+            if (csize < 8 || read_fully(st->io, ss, 8) != 8)
+                return CODEC_ERR_FORMAT;
+            st->data_off = body + 8 + (long)rd_u32be(ss);
+            dsz = (long)csize - 8 - (long)rd_u32be(ss);
+            if (file_size >= 0 && dsz > file_size - st->data_off)
+                dsz = file_size - st->data_off;
+            st->data_size = dsz < 0 ? 0 : dsz;
+            have_data = 1;
+        }
+        if (cio_seek(st->io, body + (long)csize + (long)(csize & 1u)) < 0)
+            break;
+    }
+    if (!have_comm || !have_data)
+        return CODEC_ERR_FORMAT;
+    st->total_frames = st->data_size / st->block_align;
+    st->frame = 0;
+    if (cio_seek(st->io, st->data_off) < 0)
+        return CODEC_ERR_IO;
+    return CODEC_OK;
+}
+
 static int wav_open(void *vst, const char *path)
 {
     wav_state_t *st = (wav_state_t *)vst;
-    uint8_t hdr[12];
+    uint8_t hdr[12] = { 0 };
     uint8_t chdr[8];
     uint8_t fmt[40];
     int have_fmt = 0, have_data = 0;
@@ -99,8 +186,18 @@ static int wav_open(void *vst, const char *path)
 
     file_size = cio_size(st->io);
 
+    if (read_fully(st->io, hdr, 12) == 12 && tag_eq(hdr, "FORM") &&
+        (tag_eq(hdr + 8, "AIFF") || tag_eq(hdr + 8, "AIFC"))) {
+        int rc = aiff_open(st, tag_eq(hdr + 8, "AIFC"), file_size);
+
+        if (rc != CODEC_OK) {
+            cio_close(st->io);
+            st->io = 0;
+        }
+        return rc;
+    }
     /* RIFF header: "RIFF" <size u32> "WAVE" */
-    if (read_fully(st->io, hdr, 12) != 12 ||
+    if (!tag_eq(hdr, "RIFF") ||
         !tag_eq(hdr, "RIFF") || !tag_eq(hdr + 8, "WAVE")) {
         cio_close(st->io);
         st->io = 0;
@@ -272,6 +369,24 @@ static int wav_decode(void *vst, int32_t *pcm, int max_frames)
         if (got_samples < 0)
             return CODEC_ERR_IO;
         frames_read = got_samples / st->block_align;   /* whole frames only */
+        if (st->big) {                  /* AIFF: to the LE layout, 8-bit signed */
+            long nb = frames_read * st->block_align, k;
+
+            for (k = 0; k < nb; k += st->bytes) {
+                uint8_t *q = stage + k, t;
+
+                if (st->bytes == 1) {
+                    q[0] ^= 0x80u;
+                } else if (st->bytes == 2) {
+                    t = q[0]; q[0] = q[1]; q[1] = t;
+                } else if (st->bytes == 3) {
+                    t = q[0]; q[0] = q[2]; q[2] = t;
+                } else {
+                    t = q[0]; q[0] = q[3]; q[3] = t;
+                    t = q[1]; q[1] = q[2]; q[2] = t;
+                }
+            }
+        }
         for (i = 0; i < frames_read * st->channels; i++)
             pcm[(produced * st->channels) + i] =
                 wav_sample(stage + (long)i * st->bytes, st->bytes);
@@ -337,6 +452,23 @@ static int wav_format(void *vst, codec_format_t *out)
     out->total_samples = st->total_frames;
     return CODEC_OK;
 }
+
+/* AIFF shares every callback: wav_open sniffs FORM/RIFF. */
+const codec_t codec_aiff =
+{
+    "aiff", "aiff",
+    wav_open, wav_decode, wav_seek, wav_duration_ms, wav_close,
+    (int)sizeof(wav_state_t),
+    wav_format
+};
+
+const codec_t codec_aif =
+{
+    "aiff", "aif",
+    wav_open, wav_decode, wav_seek, wav_duration_ms, wav_close,
+    (int)sizeof(wav_state_t),
+    wav_format
+};
 
 const codec_t codec_wav =
 {

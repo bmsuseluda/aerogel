@@ -256,6 +256,10 @@ static uint32_t codec_id_for(const char *path)
         return 2;
     if (strcmp(dot, ".mp3") == 0)
         return 1;
+    if (strlen(dot) == 4u && (dot[1] | 32) == 'd' &&
+        ((((dot[2] | 32) == 's') && ((dot[3] | 32) == 'f')) ||
+         (((dot[2] | 32) == 'f') && ((dot[3] | 32) == 'f'))))
+        return 3;                 /* DSF / DFF (codecs/dsd.c) */
     return 0;
 }
 
@@ -602,8 +606,11 @@ int ipc_b_start(const ipc_b_track_t *track, int fade_in)
         unsigned long t0 = log_now_ms();
         int rc = audio_output_configure(&fmt);
 
-        log_printf("audio: configure %lu ms%s", log_now_ms() - t0,
-                   rc != 0 ? " fail" : "");
+        extern int dac_last_step(void);
+
+        log_printf("audio: configure %lu ms%s rc %d step %d",
+                   log_now_ms() - t0, rc != 0 ? " fail" : "", rc,
+                   dac_last_step());
         if (rc != 0) {
             dac_delay_set_pump(0);
             g_state = IPC_B_FAULT;
@@ -717,6 +724,11 @@ void ipc_b_set_fade_ms(int ms)
 void ipc_b_set_dac_filter(int filter)
 {
     audio_output_set_filter(filter);
+}
+
+void ipc_b_set_gain(int high)
+{
+    audio_output_set_gain(high);
 }
 
 void ipc_b_set_bluetooth_level(int louder)

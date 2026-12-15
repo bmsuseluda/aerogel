@@ -78,6 +78,7 @@ typedef struct
     /* Stream format of the open track (for the Now-playing line). */
     int  bits;                  /* source depth: 16/24/32 */
     long sample_rate;           /* Hz                     */
+    long dsd_rate;              /* DSD source rate, 0 = PCM */
 
     /* Playback list (BRNOMT-90): 1-based position and total, 0 when the
      * track was opened without a list. */
@@ -146,6 +147,9 @@ void  player_set_dac_filter(int filter);
 /* Bluetooth level: 1 = Louder (wired level, default), 0 = Standard (the
  * EchoPod 6.5 dB cut while audio is routed to the module). */
 void  player_set_bluetooth_level(int louder);
+
+/* AP30 headphone gain: 0 = Low (1 V), 1 = High (2 V, +6 dB). */
+void  player_set_gain(int high);
 
 /* Seed the shuffle PRNG (per-boot seed; 0 falls back to a fixed constant). */
 void  player_seed_shuffle(uint32_t seed);

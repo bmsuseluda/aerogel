@@ -75,9 +75,18 @@ void dac_delay_ms(unsigned ms)
         unsigned t0 = s_delay_clock();
 
         while ((unsigned)(s_delay_clock() - t0) < target) {
+            uint32_t primask;
+
             if (s_delay_pump != 0)
                 s_delay_pump();          /* keep the A->B ring fed         */
-            delay_loops(2000);           /* ~10 us between checks          */
+            /* Sleep to the next 1 ms SysTick instead of spinning (a busy
+             * CPU is audible as hiss on the shared supply). Only with
+             * interrupts on: a masked tick would never wake us. */
+            __asm__ volatile ("mrs %0, primask" : "=r"(primask));
+            if (primask == 0u)
+                __asm__ volatile ("wfi");
+            else
+                delay_loops(2000);       /* ~10 us between checks          */
         }
     }
 }
@@ -151,6 +160,25 @@ void dac_gpio_out(int port, int pin, int level)
         g->dr &= ~bit;
     g->ddr |= bit;
 }
+
+#ifdef BOARD_AP30
+/* AP30 audio pins (stock codec open, m033 0x0308DDD0): GPIO0.12, GPIO1.4,
+ * GPIO2.14, GPIO2.2. dac_gpio_out() stays a no-op for the Echo callers;
+ * the AP30 bring-up drives its own pins through this. */
+void ap30_gpio_out(int port, int pin, int level)
+{
+    static const uint32_t base[3] = { 0x40160000u, 0x40170000u, 0x50030000u };
+    dac_gpio_t *g = (dac_gpio_t *)(uintptr_t)base[port % 3];
+    uint32_t bit = 1u << (unsigned)(pin & 31);
+
+    grf_iomux(port, pin, 0);
+    if (level)
+        g->dr |= bit;
+    else
+        g->dr &= ~bit;
+    g->ddr |= bit;
+}
+#endif
 
 /* ---- GRF pin mux --------------------------------------------------------- */
 

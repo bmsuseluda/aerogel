@@ -11,6 +11,8 @@ void crash_boot(const char *build);
 /* Re-resolve the file's sectors after a remount (USB storage session). */
 void crash_arm(void);
 
+/* AP30: the old stack zone as a stray-write tripwire (see crash.c). */
+
 /* The HardFault/MemManage/BusFault/UsageFault vector. */
 void crash_handler(void);
 

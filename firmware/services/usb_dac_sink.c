@@ -4,8 +4,10 @@
 #include <string.h>
 
 enum {
-    FRAMES_PER_TARGET = 50,   /* 20 ms of cushion                        */
-    FRAMES_PER_GUARD = 250,   /* 4 ms dead band                          */
+    /* 10 ms cushion + 2 ms dead band: at 192 kHz that is 1920 + 384
+     * frames, inside the 4096-frame scratch ring (20 ms filled it). */
+    FRAMES_PER_TARGET = 100,
+    FRAMES_PER_GUARD = 500,
     CHANNELS = 2,
     WORDS_PER_FRAME = 2
 };

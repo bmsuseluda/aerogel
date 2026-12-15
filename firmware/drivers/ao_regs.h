@@ -24,8 +24,16 @@
 #define GRF_BASE   0x50010000u
 #define GRF_IOMUX  REG32(GRF_BASE + 0xBCu)          /* GRF_IOMUX_CON        */
 
+#ifdef BOARD_AP30
+/* AP30: the CS43198 sits on I2C1 (SDK I2C device 5, stock 0x030617CC). The
+ * register layout is the same block, so only the base moves. */
+#define I2C0_BASE   0x40050000u
+#define G_PCLK_I2C1    132    /* 0x84 — stock gate for I2C device 5       */
+#define R_I2C1_SRST    27
+#else
 #define I2C0_BASE   0x40040000u
-#define I2C_CON     REG32(I2C0_BASE + 0x00u)
+#endif
+#define I2C_CON    REG32(I2C0_BASE + 0x00u)
 #define I2C_CLKDIV  REG32(I2C0_BASE + 0x04u)
 #define I2C_MRXADDR REG32(I2C0_BASE + 0x08u)
 #define I2C_MRXRADDR REG32(I2C0_BASE + 0x0Cu)

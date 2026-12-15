@@ -80,7 +80,14 @@ void dac_power_sequence(void)
 /* ---- I2C0 polled master -------------------------------------------------- */
 
 /* Chip 8-bit WRITE addresses (ref table @ RAM 0x03060B78). */
+#ifdef BOARD_AP30
+/* AP30: ONE CS43198 (stereo, not mono pairs) at 8-bit 0x66 on I2C1. Both
+ * "channels" name the same chip; the broadcast and PDN helpers below write
+ * it once. */
+static const uint8_t dac_chips[2] = { 0x66, 0x66 };
+#else
 static const uint8_t dac_chips[2] = { 0x60, 0x66 };
+#endif
 
 static int i2c_wait(uint32_t done_mask, unsigned timeout)
 {
@@ -112,6 +119,81 @@ static void i2c_stop(void)
     I2C_CON = 0;                            /* ref parks the module here  */
 }
 
+/* ---- Non-blocking volume write (polled USB DAC loop) ----------------------
+ * A blocking volume step is ~1 ms of I2C at 100 kHz: at high speed that is
+ * ~8 isochronous packets the poll loop never sees (audible click per step).
+ * This runs the same transaction as a state machine, one register poll per
+ * call: [addr][09 00 01][INCR][vol B][vol A] (MAP auto-increments B -> A). */
+static uint8_t s_av_state;          /* 0 idle, 1 START, 2 data, 3 STOP     */
+static uint8_t s_av_val;
+static uint32_t s_av_spins;
+
+int dac_volume_async_poll(void)
+{
+    uint32_t ipd;
+
+    if (!s_av_state)
+        return 0;
+    ipd = I2C_IPD;
+    if (++s_av_spins > 400000u || ((ipd & I2C_NAK) && s_av_state != 3)) {
+        s_av_state = 3;                 /* give up: STOP and park           */
+        s_av_spins = 0;
+        I2C_IPD = 0x7Fu;
+        I2C_CON = I2C_CON_EN | I2C_CON_STOP;
+        return 1;
+    }
+    switch (s_av_state) {
+    case 1:
+        if (ipd & I2C_START_DONE) {
+            I2C_IPD = I2C_START_DONE;
+            I2C_CON = I2C_CON_EN | I2C_CON_MOD(I2C_MODE_TX);
+            I2C_TXFIFO(0) = dac_chips[0] | 0x09u << 8 | 0x00u << 16 | 0x01u << 24;
+            I2C_TXFIFO(1) = 0x01u | (uint32_t)s_av_val << 8 |
+                            (uint32_t)s_av_val << 16;
+            I2C_IPD = 0x7Fu;
+            I2C_MTXCNT = 7;
+            s_av_state = 2;
+            s_av_spins = 0;
+        }
+        break;
+    case 2:
+        if (ipd & I2C_MTX_DONE) {
+            I2C_IPD = 0x7Fu;
+            I2C_CON = I2C_CON_EN | I2C_CON_STOP;
+            s_av_state = 3;
+            s_av_spins = 0;
+        }
+        break;
+    case 3:
+        if (ipd & I2C_STOP_DONE || s_av_spins > 100000u) {
+            I2C_IPD = 0x7Fu;
+            I2C_CON = 0;
+            s_av_state = 0;
+        }
+        break;
+    }
+    return s_av_state != 0;
+}
+
+/* Start a volume write; returns 0 (nothing started) while one is in flight. */
+int dac_volume_async(uint8_t atten)
+{
+    if (s_av_state)
+        return 0;
+    s_av_val = atten;
+    s_av_spins = 0;
+    I2C_IPD = 0x7Fu;
+    I2C_CON = I2C_CON_EN | I2C_CON_START | I2C_CON_MOD(I2C_MODE_TX);
+    s_av_state = 1;
+    return 1;
+}
+
+static void av_finish(void)
+{
+    while (dac_volume_async_poll())
+        ;
+}
+
 /* One write: FIFO-packed [addr_w|data...], MTXCNT starts the transfer.
  * The CS43131 write frame = [chipaddr+W][MAP hi/mid/lo][ctl=1][data]
  * (MSB-first MAP — datasheet Fig 4-32). */
@@ -123,6 +205,7 @@ static int i2c_write(uint8_t addr_w, const uint8_t *buf, unsigned n)
 
     if (n + 1u > 32u)
         return DAC_ERR_ARG;
+    av_finish();                       /* never interleave with the async write */
 
     /* Generate a START condition and wait for it BEFORE the FIFO/MTXCNT
      * (ref FUN_03055dcc: CON = EN|START|TX, wait STARTIPD, clear START).
@@ -243,6 +326,9 @@ int dac_map_write(uint32_t map24, uint8_t val)
     rc = i2c_write(dac_chips[0], frame, 5);
     if (rc != DAC_OK)
         worst = rc;
+#ifdef BOARD_AP30
+    return worst;                           /* one chip */
+#endif
     rc = i2c_write(dac_chips[1], frame, 5);
     if (rc != DAC_OK)
         worst = rc;
@@ -266,7 +352,13 @@ void dac_pdn_up(uint8_t mask)
 {
     int chan;
 
-    for (chan = 0; chan < 2; chan++) {
+#ifdef BOARD_AP30
+    const int nchips = 1;
+#else
+    const int nchips = 2;
+#endif
+
+    for (chan = 0; chan < nchips; chan++) {
         uint8_t v = 0xFF;
 
         dac_delay_ms(1);                    /* ref: DelayUs(100)           */
@@ -373,6 +465,25 @@ void dac_volume_ramp_ms(uint8_t from, uint8_t to, unsigned ms)
  * noise on top (DFIU 60609d7f). */
 void dac_output_off(void)
 {
+#ifdef BOARD_AP30
+    /* AP30: no hardware mute pin (GPIO2.0 is the wheel). Volume to mute,
+     * headphone driver down, amp (GPIO1.4) off, then the same I2S close. */
+    dac_volume_set(0xFF);
+    ap30_gpio_out(2, 1, 1);             /* hardware mute ON (stock 0x308D8C2) */
+    dac_map_write(0x00020000, 0x10);
+    dac_delay_ms(5);
+    dac_map_write(0x000B0000, 0x00);
+    dac_delay_ms(10);
+    ap30_gpio_out(1, 4, 0);             /* RT6863 amp off                  */
+    I2S_XFER = 0;
+    I2S_DMACR = 0;
+    cru_rst(R_I2S1_SRST, 1);
+    dac_gpio_input(1, 0);
+    dac_gpio_input(1, 1);
+    dac_gpio_input(1, 2);
+    dac_gpio_input(1, 3);
+    return;
+#endif
     dac_gpio_out(2, 0, 1);              /* hardware mute ON                */
     dac_gpio_out(2, 14, 1);
     dac_volume_set(0xFF);               /* ref FUN_03055f28(255): volume mute */
@@ -435,6 +546,17 @@ int i2c0_scan(void)
      * bus was never even clocked.) */
     uint32_t div = (DAC_PCLK_HZ / 1000u + 799u) / 800u - 2u;
     I2C_CLKDIV = (div >> 1) | (((div + 1) >> 1) << 16);
+#ifdef BOARD_AP30
+    /* AP30 (stock SDK I2C device 5): I2C1 on GPIO2.13 + GPIO2.12, function
+     * 3, GRF_IOMUX_CON I2C1 select = 2 (bits 3:2, write-enable 19:18). */
+    (void)c;
+    GRF_IOMUX = 0x000C0008u;
+    grf_iomux(2, 13, 3);
+    grf_iomux(2, 12, 3);
+    s_scan[0][0] = s_scan[0][1] =
+        (dac_probe(dac_chips[0]) == DAC_OK) ? 1 : 0;
+    return s_scan[0][0] ? 0 : -1;
+#endif
     for (c = 0; c < 3; c++) {
         i2c0_mux(c);
         s_scan[c][0] = (dac_probe(dac_chips[0]) == DAC_OK) ? 1 : 0;

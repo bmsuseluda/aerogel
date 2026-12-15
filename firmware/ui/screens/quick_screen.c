@@ -129,7 +129,7 @@ static void playlist_draw(void)
                       THEME_COLOR_FG);
 
     snprintf(footer, sizeof footer, "%d / %d", p >= 0 ? p + 1 : 0, n);
-    tx = DISPLAY_W - THEME_PAD - THEME_TEXT_W((int)strlen(footer));
+    tx = DISPLAY_W - THEME_PAD - THEME_TEXT_W(font_cells(footer));
     if (tx > THEME_PAD)
         display_draw_text(tx, THEME_TITLE_TEXT_Y + THEME_TEXT_YOFF,
                           footer, THEME_COLOR_DIM, THEME_COLOR_TITLE_BG);

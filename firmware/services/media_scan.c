@@ -106,7 +106,7 @@ static int htab_find(const char *path, media_rec_t *out)
 
 static int is_audio(const char *name)
 {
-    static const char *const k_ext[] = { ".mp3", ".flac", ".wav" };
+    static const char *const k_ext[] = { ".mp3", ".flac", ".wav", ".dsf", ".dff", ".aiff", ".aif" };
     size_t n = strlen(name), k;
 
     for (k = 0; k < sizeof k_ext / sizeof k_ext[0]; k++) {
@@ -290,6 +290,11 @@ static int walk_volume(const char *root_rel, scan_frame_t *stack)
         }
         fr->index++;                       /* consume this entry */
 
+        /* Hidden entries: macOS "._name.mp3" resource forks (not audio),
+         * .Trashes, .Spotlight-V100, our own .rechord. */
+        if (e.name[0] == '.')
+            continue;
+
         if (rel_join(sub_rel, sizeof sub_rel, fr->rel, e.name) < 0) {
             s_skipped_long++;              /* too long to be a usable key */
             continue;
@@ -416,9 +421,15 @@ static int scan_run(media_scan_progress_t progress, int want_incremental)
         scratch_release(SCRATCH_OWNER_INDEX);
         return r;
     }
+#ifdef BOARD_AP30
+    /* AP30: "Internal" is an alias of the SD volume; walking both indexed
+     * every song twice. */
+    r = walk_volume("SD", stack);
+#else
     r = walk_volume("Internal", stack);
     if (r == FS_OK)
         r = walk_volume("SD", stack);
+#endif
     if (opened)
         media_db_close();
     log_printf("index: %s rc %d, %lu files, %lu too long",

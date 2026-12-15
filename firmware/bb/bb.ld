@@ -8,18 +8,19 @@
  * size 0x40000 = 256 KiB, up to HIFIACC at 0x01060000). Core B proves it can
  * reach that region: it accesses the control block at 0x01020000 in phase 2.
  *
- *   0x01000000..0x01020000   BCODE   (128 KiB) vectors + code + rodata + .data LMA
+ *   0x01000000..0x01014000   BCODE   (80 KiB) vectors + code + rodata + .data LMA
+ *   0x01014000..0x01020000   A->B file rings (shared, free HIGHRAM0 tail)
  *   0x01020000..0x01021000   control block (shared)
- *   0x01021000..0x01029000   A->B file ring (shared)
- *   0x01030000..0x01040000   PCM ring (phase 3c)
- *   0x01040000..0x01060000   BB_RAM  (128 KiB) .data + .bss (decode pool) + stack
+ *   0x01021000..0x01031000   PCM ring (phase 3c)
+ *   0x01031000..0x01060000   BB_RAM  (188 KiB) .data + .bss (decode pool) + stack
+ * (ipc_shared.h IPC_BB_CODE_END / IPC_BB_DATA_BASE must match.)
  */
 ENTRY(bb_reset)
 
 MEMORY
 {
-    BCODE  (rx) : ORIGIN = 0x01000000, LENGTH = 0x00020000   /* HIGHRAM0 */
-    BB_RAM (rw) : ORIGIN = 0x01040000, LENGTH = 0x00020000   /* < 0x01060000 */
+    BCODE  (rx) : ORIGIN = 0x01000000, LENGTH = 0x00014000   /* HIGHRAM0, < file rings */
+    BB_RAM (rw) : ORIGIN = 0x01031000, LENGTH = 0x0002F000   /* < 0x01060000 */
 }
 
 SECTIONS

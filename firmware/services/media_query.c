@@ -69,6 +69,29 @@ static int ci_cmp(const char *a, const char *b)
         unsigned char ca = (unsigned char)*a;
         unsigned char cb = (unsigned char)*b;
 
+        /* Natural order: a digit run compares by value ("2" < "10"). */
+        if (ca >= '0' && ca <= '9' && cb >= '0' && cb <= '9') {
+            const char *ea, *eb;
+            int la, lb;
+
+            while (*a == '0' && a[1] >= '0' && a[1] <= '9')
+                a++;
+            while (*b == '0' && b[1] >= '0' && b[1] <= '9')
+                b++;
+            for (ea = a; *ea >= '0' && *ea <= '9'; ea++)
+                ;
+            for (eb = b; *eb >= '0' && *eb <= '9'; eb++)
+                ;
+            la = (int)(ea - a);
+            lb = (int)(eb - b);
+            if (la != lb)
+                return (la < lb) ? -1 : 1;
+            for (; a < ea; a++, b++)
+                if (*a != *b)
+                    return (*a < *b) ? -1 : 1;
+            continue;
+        }
+
         if (ca >= 'A' && ca <= 'Z')
             ca = (unsigned char)(ca + 32);
         if (cb >= 'A' && cb <= 'Z')
@@ -492,6 +515,9 @@ int mq_folder_init_start(const char *prefix, const char *target,
         if (plen > 0 &&
             (strncmp(rec.path, p, plen) != 0 || rec.path[plen] != '/'))
             continue;
+        /* Only this folder's own files, like the file list shows. */
+        if (strchr(rec.path + (plen > 0 ? plen + 1 : 0), '/') != 0)
+            continue;
         if (s_count >= s_cap) {
             s_truncated = 1;
             break;
@@ -501,7 +527,13 @@ int mq_folder_init_start(const char *prefix, const char *target,
             have_match = 1;
         }
         s_idx[s_count] = (uint16_t)i;
-        mq_key_set(&s_key[s_count], rec.track_no, rec.title);
+        /* Queue in file-name order, the order the file list shows (by
+         * title, "Prologue" played as 29/41 from track 1). */
+        {
+            const char *base = strrchr(rec.path, '/');
+
+            mq_key_set(&s_key[s_count], 0, base != 0 ? base + 1 : rec.path);
+        }
         s_count++;
     }
     mq_sort_items();

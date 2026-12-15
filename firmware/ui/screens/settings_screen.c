@@ -93,7 +93,9 @@ static void on_select_controls(void)
 
 static void on_select_bt(void)
 {
+#ifndef BOARD_AP30                /* AP30 lists no Bluetooth rows */
     ui_push_screen(&bluetooth_screen);
+#endif
 }
 
 /* DAC filter and Bluetooth level are persisted in the same cfg file but are
@@ -120,6 +122,18 @@ static void on_select_bt_level(void)
 {
     s_settings.bt_level = s_settings.bt_level ? 0 : 1;
     player_set_bluetooth_level(s_settings.bt_level);   /* apply live */
+}
+
+/* AP30 headphone gain (CS43198 full scale 1 V / 2 V). */
+static const char *value_text_gain(void)
+{
+    return s_settings.hp_gain ? "High" : "Low";
+}
+
+static void on_select_gain(void)
+{
+    s_settings.hp_gain = s_settings.hp_gain ? 0 : 1;
+    player_set_gain(s_settings.hp_gain);               /* apply live */
 }
 
 static const char *(*const s_value_text_fn[SETTING_KEY_COUNT])(void) = {
@@ -267,7 +281,8 @@ typedef enum {
     GROUP_CONTROLS,    /* volume-key mapping (BRNOMT-107)                    */
     GROUP_BT,          /* Bluetooth screen (devices + pairing)               */
     GROUP_FILTER,      /* DAC reconstruction filter 1..5                     */
-    GROUP_BT_LEVEL     /* Bluetooth Standard / Louder                        */
+    GROUP_BT_LEVEL,    /* Bluetooth Standard / Louder                        */
+    GROUP_GAIN         /* AP30 headphone gain Low / High                     */
 } setting_group_kind_t;
 
 typedef struct {
@@ -276,6 +291,31 @@ typedef struct {
     setting_group_kind_t kind;
 } setting_group_item_t;
 
+#ifdef BOARD_AP30
+/* AP30: no Bluetooth hardware, so no Bluetooth rows; units on the labels;
+ * the headphone gain switch next to the volume. */
+static const setting_group_item_t s_playback_items[] = {
+    { "Volume (dB)", "volume", GROUP_KEY },
+    { "Gain",    0, GROUP_GAIN },
+    { "Shuffle", "shuffle", GROUP_KEY },
+    { "Repeat",  "repeat_mode", GROUP_KEY },
+    { "Resume",  "resume", GROUP_KEY },
+    { "Fade (ms)", "fade", GROUP_KEY },
+    { "Auto-off (min)", "auto_off", GROUP_KEY },
+    { "ReplayGain", "replaygain", GROUP_KEY },
+    { "Equalizer", 0, GROUP_EQ },
+    { "DAC filter", 0, GROUP_FILTER },
+    { 0, 0, GROUP_KEY },
+};
+
+static const setting_group_item_t s_interface_items[] = {
+    { "Brightness", "brightness", GROUP_KEY },
+    { "Screen off (s)", "screen_off", GROUP_KEY },
+    { "Theme", 0, GROUP_THEME },
+    { "Controls", 0, GROUP_CONTROLS },
+    { 0, 0, GROUP_KEY },
+};
+#else
 /* Playback keeps the controls and the two audio features together. */
 static const setting_group_item_t s_playback_items[] = {
     { "Volume",  "volume", GROUP_KEY },
@@ -301,6 +341,7 @@ static const setting_group_item_t s_interface_items[] = {
     { "Bluetooth", 0, GROUP_BT },
     { 0, 0, GROUP_KEY },
 };
+#endif
 
 static const setting_group_item_t *const s_group_items_spec[] = {
     s_playback_items, s_interface_items,
@@ -380,6 +421,9 @@ static void build_group_items(void)
         } else if (spec[n].kind == GROUP_BT_LEVEL) {
             it->value_text = value_text_bt_level;
             it->on_select = on_select_bt_level;
+        } else if (spec[n].kind == GROUP_GAIN) {
+            it->value_text = value_text_gain;
+            it->on_select = on_select_gain;
         } else {
             const setting_schema_t *sch = settings_schema_find(spec[n].key);
             int k = (sch != 0) ? (int)(sch - setting_schema) : -1;
@@ -520,8 +564,8 @@ void settings_screen_set_repeat(int mode)
  */
 void settings_screen_volume_changed(int volume_db, unsigned now_ms)
 {
-    if (volume_db < -60)
-        volume_db = -60;
+    if (volume_db < -91)          /* vol_range.h VOL_OFF_DB (-inf) */
+        volume_db = -91;
     if (volume_db > 20)
         volume_db = 20;
     s_settings.volume_db = volume_db;
@@ -706,8 +750,8 @@ static void draw_filter_preview(void)
     if (row_h < DAC_FILTER_GLYPH_H + 2)
         return;                           /* row too short for the glyph */
     f = dac_filter_get(s_settings.dac_filter);
-    value_w = THEME_TEXT_W((int)strlen(f->name));
-    label_w = THEME_TEXT_W((int)strlen(s_group_items[s_filter_row].label));
+    value_w = THEME_TEXT_W(font_cells(f->name));
+    label_w = THEME_TEXT_W(font_cells(s_group_items[s_filter_row].label));
     x = DISPLAY_W - THEME_PAD - value_w - 6 - DAC_FILTER_GLYPH_W;
     if (x < THEME_PAD + label_w + 8)
         return;                           /* not enough room between them */
@@ -785,10 +829,103 @@ static int group_row_is_theme(void)
            s_group_items[s_group_view.cursor].on_select == on_select_theme;
 }
 
+/* Side effects of a schema key change (the on_select_N handlers' tails). */
+static void apply_key(int k)
+{
+    const char *n = setting_schema[k].name;
+
+    if (strcmp(n, "brightness") == 0)
+        display_set_brightness(s_settings.brightness);
+    else if (strcmp(n, "volume") == 0)
+        player_set_volume(s_settings.volume_db);
+    else if (strcmp(n, "shuffle") == 0)
+        player_set_shuffle(s_settings.shuffle);
+    else if (strcmp(n, "repeat_mode") == 0)
+        player_set_repeat(s_settings.repeat_mode);
+    else if (strcmp(n, "fade") == 0)
+        player_set_fade_ms(s_settings.fade_ms);
+    else if (strcmp(n, "replaygain") == 0)
+        player_set_replaygain_mode(s_settings.replaygain_mode);
+}
+
+/* D-pad LEFT / RIGHT on a settings row: step the value down / up, stopping
+ * at the ends (no wrap: Left at -60 dB must never jump to 0 dB). Rows that
+ * open a screen (Equalizer, Controls) open on RIGHT; LEFT does nothing. Only
+ * B leaves the list. */
+static void step_group_row(int dir)
+{
+    const setting_group_item_t *spec;
+    int c = s_group_view.cursor;
+
+    if (c < 0 || c >= s_group_model.item_count)
+        return;
+    spec = &s_group_items_spec[s_group][c];
+    switch (spec->kind) {
+    case GROUP_KEY: {
+        const setting_schema_t *sch = settings_schema_find(spec->key);
+        int *v, i, cur = -1;
+
+        if (sch == 0)
+            return;
+        v = (int *)((char *)&s_settings + sch->offset);
+        if (sch->kind == SETTING_KIND_INT) {
+            int nv = *v + dir * sch->u.r.step;
+
+            if (nv < sch->u.r.min || nv > sch->u.r.max)
+                return;
+            *v = nv;
+        } else if (sch->kind == SETTING_KIND_ENUM) {
+            for (i = 0; i < sch->u.e.count; i++)
+                if (sch->u.e.opts[i].value == *v)
+                    cur = i;
+            if (cur < 0)
+                cur = 0;
+            else if (cur + dir < 0 || cur + dir >= sch->u.e.count)
+                return;
+            else
+                cur += dir;
+            *v = sch->u.e.opts[cur].value;
+        } else {
+            return;
+        }
+        apply_key((int)(sch - setting_schema));
+        break;
+    }
+    case GROUP_GAIN:
+        if (s_settings.hp_gain != (dir > 0))
+            on_select_gain();
+        break;
+    case GROUP_FILTER: {
+        int f = dac_filter_clamp(s_settings.dac_filter) + dir;
+
+        if (f < 0 || f >= DAC_FILTER_COUNT)
+            return;
+        s_settings.dac_filter = f;
+        player_set_dac_filter(f);
+        break;
+    }
+    case GROUP_BT_LEVEL:
+        if (s_settings.bt_level != (dir > 0))
+            on_select_bt_level();
+        break;
+    default:
+        if (dir > 0)
+            activate_group_row();
+        return;
+    }
+    ui_invalidate_all();
+}
+
 static void settings_group_handle_event(const input_event_t *ev)
 {
     int nav;
     int rows;
+
+    if (ev->type == KEY_LEFT || ev->type == KEY_RIGHT) {
+        if (ev->kind == INPUT_PRESS || ev->kind == INPUT_REPEAT)
+            step_group_row(ev->type == KEY_RIGHT ? +1 : -1);
+        return;
+    }
 
     /* The key driver emits PRESS when the key goes down and LONG only ~500 ms
      * later (services/input.c). Every Settings row acts on PRESS; the Theme
@@ -861,7 +998,7 @@ static void settings_group_handle_event(const input_event_t *ev)
     }
 }
 
-static const ui_screen_t settings_group_screen = {
+const ui_screen_t settings_group_screen = {
     "settings-group",
     settings_group_on_enter,
     NULL,

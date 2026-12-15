@@ -107,8 +107,9 @@ AP_UI_SRCS := \
   firmware/ui/screens/quick_screen.c \
   firmware/ui/screens/eq_screen.c \
   firmware/ui/screens/controls_screen.c \
-  firmware/ui/screens/bluetooth_screen.c \
-  firmware/ui/screens/theme_ui.c
+  $(if $(filter ap30,$(BOARD)),,firmware/ui/screens/bluetooth_screen.c) \
+  firmware/ui/screens/theme_ui.c \
+  $(if $(filter ap30,$(BOARD)),firmware/ui/screens/home_ap30.c firmware/ui/screens/vol_osd_ap30.c)
 
 # Drivers: the TARGET panel backend + the panel init sequence tables
 # (same set as $(DRIVERS_TARGET_SRCS) in firmware/drivers/drivers.mk,
@@ -117,16 +118,18 @@ AP_DRIVER_SRCS := \
   firmware/drivers/display.c \
   firmware/drivers/font.c \
   firmware/drivers/font8x8.c \
+  firmware/drivers/font12.c \
   firmware/drivers/panel_init_rknanoc.c \
   firmware/drivers/panel_io_rknanoc.c \
   firmware/drivers/emmc_rknanoc.c \
   firmware/drivers/usb_msc_rknanoc.c \
-  $(if $(filter ap30,$(BOARD)),,firmware/drivers/usb_dac_rknanoc.c) \
+  firmware/drivers/usb_dac_rknanoc.c \
   $(if $(filter 1,$(AP_DEBUG_TOOLS)),firmware/drivers/usb_cdc_rknanoc.c) \
   firmware/drivers/cs43131.c \
   firmware/drivers/core_b.c \
   firmware/drivers/bt_hw.c \
   firmware/drivers/jack.c \
+  $(if $(filter ap30,$(BOARD)),firmware/drivers/wheel_ap30.c) \
   firmware/drivers/cru_pll.c \
   firmware/drivers/rknano_i2s.c \
   firmware/drivers/battery.c
@@ -146,14 +149,14 @@ AP_SERVICE_SRCS := \
   firmware/services/settings.c \
   firmware/services/settings_store.c \
   firmware/services/resume.c \
-  firmware/services/audio_scope.c \
+  $(if $(filter ap30,$(BOARD)),,firmware/services/audio_scope.c) \
   firmware/services/output_mem.c \
   firmware/services/crash_record.c \
   firmware/services/eq_profile.c \
   $(if $(filter ap30,$(BOARD)),firmware/services/bt_none.c,firmware/services/bt_proto.c) \
   firmware/services/file_io.c \
   firmware/services/jack_sense.c \
-  $(if $(filter ap30,$(BOARD)),,firmware/services/usb_dac_sink.c) \
+  firmware/services/usb_dac_sink.c \
   firmware/services/library_extras.c \
   $(if $(filter ap30,$(BOARD)),,firmware/services/bt_store.c) \
   $(if $(filter ap30,$(BOARD)),,firmware/services/bt_link.c) \
@@ -165,7 +168,9 @@ AP_SERVICE_SRCS := \
   firmware/services/media_db.c \
   firmware/services/media_scan.c \
   firmware/services/media_query.c \
-  firmware/services/art_pack.c \
+  $(if $(filter ap30,$(BOARD)),,firmware/services/art_pack.c) \
+  firmware/services/art_embed.c \
+  firmware/services/jpeg_small.c \
   $(if $(filter ap30,$(BOARD)),firmware/services/ap30_stubs.c,firmware/services/fw_update.c) \
   firmware/services/fs_target.c \
   firmware/services/rechord_files.c
@@ -176,7 +181,7 @@ AP_THEME_SRCS := \
   firmware/theme/theme_pkg.c \
   firmware/theme/theme_runtime.c \
   firmware/theme/theme_assets.c \
-  firmware/theme/theme_skin.c \
+  $(if $(filter ap30,$(BOARD)),firmware/theme/theme_skin_none.c,firmware/theme/theme_skin.c) \
   firmware/theme/themes_builtin.c \
   firmware/theme/theme_file.c
 
@@ -207,6 +212,7 @@ AP_PLAYER_SRCS := \
   firmware/player/rg_math.c \
   firmware/player/codecs/codec_registry.c \
   firmware/player/codecs/wav.c \
+  firmware/player/codecs/dsd.c \
   firmware/player/codecs/mp3.c \
   firmware/player/codecs/flac.c \
   firmware/player/ipc_b_target.c \
@@ -260,5 +266,11 @@ AP_CFLAGS := $(AP_ARCH_FLAGS) -Os -Wall \
 # (__aeabi_* soft-float helpers), same as link-bb in the Makefile.
 AP_LDFLAGS := $(AP_ARCH_FLAGS) -T $(AP_LDSCRIPT) -Wl,-z,max-page-size=0x1000 \
   -nostartfiles -nostdlib -ffreestanding
+# AP30: drop unreferenced functions/data (-ffunction-sections is already on).
+# Reviewed with --print-gc-sections: only dead code goes (internal-NAND
+# driver, Echo Bluetooth/mono paths, unused libc); the vectors are KEEP().
+ifeq ($(BOARD),ap30)
+AP_LDFLAGS += -Wl,--gc-sections
+endif
 
 AP_LDLIBS := -lgcc

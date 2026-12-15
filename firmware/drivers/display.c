@@ -24,6 +24,49 @@
  * (170 rows * 640 B = 108,800 B -- see docs/rewrite/drivers.md.) */
 static uint16_t display_fb[DISPLAY_H][DISPLAY_W] __attribute__((aligned(4)));
 
+#ifdef BOARD_AP30
+/* The AP30 glass has rounded corners. Pixels of the viewport outside a
+ * circle of AP30_CORNER_R (panel coordinates, a little larger than the
+ * glass's own radius) are sent black, so filled bars get rounded ends that
+ * follow the glass instead of being cut by it. s_corner[y] = columns masked
+ * at each end of viewport row y (top rows; the bottom mirrors them). */
+#define AP30_CORNER_R    60
+#define AP30_CORNER_ROWS (AP30_CORNER_R - AP30_SAFE_Y)
+static uint8_t s_corner[AP30_CORNER_ROWS];
+
+static int isqrt(int v)
+{
+    int r = 0;
+
+    while ((r + 1) * (r + 1) <= v)
+        r++;
+    return r;
+}
+
+static void corner_init(void)
+{
+    int y;
+
+    for (y = 0; y < AP30_CORNER_ROWS; y++) {
+        int dy = AP30_CORNER_R - (y + AP30_SAFE_Y);
+        int px = AP30_CORNER_R -
+                 isqrt(AP30_CORNER_R * AP30_CORNER_R - dy * dy);
+        int c = px - AP30_SAFE_X;
+
+        s_corner[y] = (uint8_t)(c > 0 ? c : 0);
+    }
+}
+
+static int corner_inset(int y)
+{
+    if (y < AP30_CORNER_ROWS)
+        return s_corner[y];
+    if (y >= DISPLAY_H - AP30_CORNER_ROWS)
+        return s_corner[DISPLAY_H - 1 - y];
+    return 0;
+}
+#endif
+
 /* Send a 16-bit parameter big-endian (high byte first), as DCS expects. */
 static void send_u16(uint16_t v)
 {
@@ -49,6 +92,23 @@ void display_init(void)
     backlight_on();
     panel_io_init();
     panel_init_sequence();
+#ifdef BOARD_AP30
+    corner_init();
+    {   /* Whole visible glass black, including the corner-safe border that
+         * the framebuffer never covers. */
+        int n;
+
+        panel_io_send_cmd(DCS_CASET);
+        send_u16(AP30_PANEL_X0);
+        send_u16(AP30_PANEL_X0 + AP30_PANEL_W - 1);
+        panel_io_send_cmd(DCS_RASET);
+        send_u16(0);
+        send_u16(AP30_PANEL_H - 1);
+        panel_io_send_cmd(DCS_RAMWR);
+        for (n = 0; n < AP30_PANEL_W * AP30_PANEL_H; n++)
+            panel_io_send_pixel(0x0000);
+    }
+#endif
     /* Observed draw_init contract: panel_init + clear screen + flush. */
     display_clear(0x0000);
     display_flush_rows(0, DISPLAY_H - 1);
@@ -133,6 +193,8 @@ void display_bitmap1(int x, int y, int w, int h, int stride,
     }
 }
 
+void (*display_pump)(void);
+
 void display_flush_rect(int x0, int y0, int x1, int y1)
 {
     int x, y;
@@ -161,6 +223,22 @@ void display_flush_rect(int x0, int y0, int x1, int y1)
     panel_io_send_cmd(DCS_RAMWR);
     for (y = y0; y <= y1; y++) {
         const uint16_t *row = &display_fb[y][0];
+
+        /* A full-screen flush is long enough to drain the audio rings:
+         * refill them every 16 rows. The RAMWR stream just pauses (the
+         * panel bus and the card are separate pins). */
+        if (display_pump != 0 && y > y0 && ((y - y0) & 15) == 0)
+            display_pump();
+#ifdef BOARD_AP30
+        int c = corner_inset(y);
+
+        if (c > 0) {   /* rounded glass: black outside the arc */
+            for (x = x0; x <= x1; x++)
+                panel_io_send_pixel((x < c || x >= DISPLAY_W - c)
+                                        ? 0x0000u : row[x]);
+            continue;
+        }
+#endif
         for (x = x0; x <= x1; x++) {
             panel_io_send_pixel(row[x]);
         }

@@ -78,6 +78,10 @@ fs_file_t *fs_open_read(const char *path);
 /* Read up to <cap> bytes. Returns bytes read (0 at EOF) or FS_ERR_*. */
 long fs_read(fs_file_t *f, void *buf, unsigned long cap);
 
+/* Device backend: called between SD operations so playback's file ring stays
+ * fed during UI-side reads (fs_target.c). NULL = off. */
+extern void (*fs_pump)(void);
+
 /* Reposition a read handle to an absolute byte offset (seek). Returns the
  * new offset (>= 0) or a negative FS_ERR_* (ESPIPE/ARG). After seek, the
  * next fs_read resumes from `offset`; seeking past the end is legal and

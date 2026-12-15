@@ -38,6 +38,11 @@ int fs_target_multi_failed(int idx);
  * Returns how many were filled (0 = not found / not writable). */
 int fs_target_file_sectors(const char *path, uint32_t *lba, unsigned max);
 
+/* One contiguous run of device sectors holding the whole file (read-only
+ * raw access, e.g. the 12 px font). 0 = ok; <0 = missing or fragmented. */
+int fs_target_file_extent(const char *path, uint32_t *lba0, uint32_t *nsec,
+                          fs_block_read_t *rd);
+
 /* Rewrite an existing file's contents IN PLACE: writes `len` bytes at offset
  * 0, zero-fills the rest of the sectors it touches, and patches the file's
  * 4-byte size field in its FAT short directory entry (so the file shows

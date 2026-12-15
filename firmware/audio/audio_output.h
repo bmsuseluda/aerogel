@@ -93,6 +93,8 @@ void audio_output_set_fade_ms(int ms);
  * (-127.5 dB floor = 0xFF), positive clamps at 0 dB (the registers attenuate
  * only). Survives configure() — tracks relock to the current level. */
 void audio_output_set_volume_db(int db);
+void audio_output_set_volume_db_now(int db);
+int  audio_output_volume_step(int db, int max_codes);  /* 1 = more to go */   /* no ramp: USB DAC loop */
 
 /* DAC reconstruction filter, CS43131 PCM filter MAP 0x090000. `filter` is
  * an index into dac_filters[] (dac_filter.h): Fast-Lin 0x02, Slow-Lin 0x42,
@@ -101,6 +103,10 @@ void audio_output_set_volume_db(int db);
  * configure(); it changes the DAC's filter only — the PCM path and the
  * bit-exact sample stream are untouched. */
 void audio_output_set_filter(int filter);
+
+/* AP30 headphone gain: 0 = Low (1 V full scale), 1 = High (2 V, +6 dB).
+ * Cached before the first configure; applied live (muted) afterwards. */
+void audio_output_set_gain(int high);
 
 /* Bluetooth level. EchoPod's "Standard" Bluetooth curve sits 13 register
  * codes (6.5 dB) below the wired level; "Louder" sends the module the same

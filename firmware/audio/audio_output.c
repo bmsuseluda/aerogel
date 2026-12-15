@@ -13,6 +13,7 @@
  * ping-pong backend can replace the binding (audio_hal.h) without
  * touching player/codecs/ipc_b.
  */
+#include "vol_range.h"
 #include <stdint.h>
 
 #include "audio_output.h"
@@ -48,10 +49,19 @@ static volatile long s_frames_played;
 /* Current user-volume attenuation code (0x090001/2; 0.5 dB/step, 0x00 =
  * 0 dB). Kept across configure() so a track relock lands on the same
  * level (the stock ramps 0xFF -> its user level for the same reason). */
+#ifdef BOARD_AP30
+/* AP30: until the player sets a level, play nothing rather than 0 dB. */
+static uint8_t s_volume_atten = 0xFF;
+#else
 static uint8_t s_volume_atten;
+#endif
 
 /* Current user volume in dB*1 (for fade_in() and the pre-DAC cache). */
+#ifdef BOARD_AP30
+static int s_volume_db = -60;
+#else
 static int s_volume_db;
+#endif
 
 /* BRNOMT-67: play/pause fade duration. 0 = immediate; seeded from the
  * `fade` setting by the app (150/300/500 ms). */
@@ -77,6 +87,18 @@ static int s_fmt_valid;
  * only — the PCM stream is not processed. */
 static int s_filter;
 
+/* AP30 headphone gain = CS43198 HP Output Control 1 (MAP 0x080000, datasheet
+ * DS1155 §7.5.1): OUT_FS[5:4] full scale + bit 0 +1dB_EN. The stock firmware
+ * writes 0x10 (OUT_FS 01 = 1 V) or 0x31 (OUT_FS 11 + +1dB_EN = 2 V) from one
+ * settings byte: Low / High gain, 6 dB apart. OUT_FS may only change while
+ * PDN_HP is set. */
+static int s_hp_gain_high;
+
+static uint8_t ao_hp_ctl1(void)
+{
+    return s_hp_gain_high ? 0x31u : 0x10u;
+}
+
 /* Bluetooth level (EchoPod "Standard" vs "Louder"). The module takes the
  * DAC's analogue output, so this is only a volume-table difference: Standard
  * sits 13 codes = 6.5 dB below the wired level, Louder is the wired level.
@@ -93,10 +115,13 @@ static uint8_t ao_user_atten(void)
 {
     int code = (int)ao_volume_atten_code(s_volume_db);
 
+    if (s_volume_db <= VOL_OFF_DB)
+        return 0xFE;              /* -inf step: deepest code that is not the
+                                     0xFF "faded out" marker               */
     if (!s_bt_louder && s_bt_routed)
         code += AO_BT_STANDARD_EXTRA_CODES;
-    if (code > 255)
-        code = 255;
+    if (code > 0xFE)
+        code = 0xFE;
     return (uint8_t)code;
 }
 
@@ -149,12 +174,139 @@ static int ao_configure_rate(uint32_t rate_hz)
     int i, cand;
 
 #ifdef BOARD_AP30
-    /* AP30: one CS43198 + RT6863, not the Echo Mini's two CS43131s. This
-     * sequence drives Echo pins (GPIO1.4, 2.0, 2.2, 2.14, the I2C0 mux on
-     * 2.16/2.17) that are wired differently on the AP30 (2.0 is the volume
-     * wheel). No audio until the AP30 DAC driver lands (port stage 3). */
-    (void)rt; (void)i; (void)cand; (void)rate_hz;
-    return DAC_ERR_NOCHIP;
+    /* AP30: ONE CS43198 (stereo) on I2C1 + an RT6863 amp, from the stock
+     * codec open (m033 0x0308DDD0) and DAC init (0x03051F8E/0x03051CB2),
+     * ap30/docs/HARDWARE.md "Audio". The I2S side is the Echo's: stock
+     * 0x03056960(1, 2, ...) muxes GPIO1.0..1.3 to I2S1A and gates the same
+     * clocks. Differences from the Echo path: no mono table (one stereo
+     * chip, not a mono pair), no GPIO2.0 hardware mute (it is the volume
+     * wheel), and the volume starts MUTED (stock writes 0 dB here) and only
+     * reaches the user level through the ramp below. */
+    (void)cand;
+    s_step = DAC_STEP_POWER;
+    cru_gate(G_PCLK_GPIO1, 1);
+    ap30_gpio_out(2, 1, 1);                 /* hardware mute on            */
+    ap30_gpio_out(0, 12, 0);
+    ap30_gpio_out(1, 4, 1);                 /* RT6863 amp enable           */
+    ap30_gpio_out(2, 14, 1);
+    ap30_gpio_out(2, 14, 1);
+    ap30_gpio_out(2, 2, 1);                 /* CS43198 out of reset        */
+    dac_delay_ms(2);
+    dac_delay_ms(1);
+    dac_delay_ms(8);
+
+    s_step = DAC_STEP_GATES;
+    cru_gate(G_CLK_ACODEC, 1);
+    cru_gate(G_CLK_I2S1_SRC, 1);
+    cru_gate(G_CLK_I2S1_FRAC, 1);
+    cru_gate(G_CLK_I2S1_OUT, 1);
+    cru_gate(G_CLK_I2S1, 1);
+    cru_gate(G_PCLK_I2S1, 1);
+    cru_gate(G_PCLK_I2C1, 1);
+    cru_gate(G_PCLK_ACODEC, 1);
+    cru_rst(R_I2C1_SRST, 1);
+    dac_delay_ms(1);
+    cru_rst(R_I2C1_SRST, 0);
+
+    s_step = DAC_STEP_I2C_SCAN;
+    I2C_CON = 0;
+    if (i2c0_scan() < 0)
+        return DAC_ERR_NOCHIP;
+
+    s_step = DAC_STEP_RATE;
+    for (i = 0; i < 13; i++) {
+        if (dac_rates[i].rate == rate_hz) {
+            rt = &dac_rates[i];
+            break;
+        }
+    }
+    if (!rt)
+        return DAC_ERR_ARG;
+    acodec_mux(rt->mux[0], rt->mux[1], rt->mux[2], rt->mux[3]);
+
+    s_step = DAC_STEP_I2S;
+    i2s1_setup(rt->rate, rt->mclk);
+
+    s_step = DAC_STEP_DAC_REGS;
+    dac_map_write(0x000B0000, 0x1E);        /* stock 0x03051F8E            */
+    dac_map_write(0x00020052, 0x02);
+
+    s_step = DAC_STEP_HP_CHECK;
+    {
+        uint8_t st = 0;
+
+        dac_map_read(0, 0x0F0000, &st);
+        s_hp_status[0] = s_hp_status[1] = st;
+    }
+
+    s_step = DAC_STEP_DAC_REGS2;
+    dac_map_write(0x000F0010, 0xE7);
+    dac_map_write(0x00020000, 0xF6);        /* parked powered down         */
+    dac_map_write(0x0001000C, 0x04);        /* ASP 32-bit slots            */
+    dac_map_write(0x00040010, 0x01);
+    dac_map_write(0x00040011, 0x00);
+    dac_map_write(0x00040012, 0x08);
+    dac_map_write(0x00040013, 0x00);
+    dac_map_write(0x00040014, 0x1F);
+    dac_map_write(0x00040015, 0x00);
+    dac_map_write(0x00040016, 0x3F);
+    dac_map_write(0x00040017, 0x00);
+    dac_map_write(0x00040018, 0x0C);
+    dac_map_write(0x00040019, 0x0A);
+    dac_map_write(0x00050000, 0x00);
+    dac_map_write(0x00050001, 0x00);
+    dac_map_write(0x0005000A, 0x07);        /* ch A: 32-bit, slot phase 0  */
+    dac_map_write(0x0005000B, 0x0F);        /* ch B: 32-bit, slot phase 1  */
+    dac_map_write(0x00090000, dac_filter_get(s_filter)->reg);
+    dac_volume_set(0xFF);                   /* MUTED (stock: 0 dB)         */
+    dac_map_write(0x00090003, 0xEC);
+    dac_map_write(0x00090004, 0x00);
+
+    s_step = DAC_STEP_DAC_REGS3;
+    dac_map_write(0x000B0000, 0x1E);
+    dac_delay_ms(80);
+    dac_map_write(0x00080000, ao_hp_ctl1());   /* gain: written while PDN_HP */
+    dac_map_write(0x000D0000, 0x04);
+    dac_map_write(0x000D0001, 0x00);
+    dac_map_write(0x000F0010, 0x87);
+    dac_map_write(0x000F0011, 0x07);
+    dac_map_write(0x00010006, 0x04);
+    dac_map_write(0x0001000D, 0x02);
+    dac_map_write(0x00010010, 0x99);
+    dac_map_write(0x00180000, 0x45);
+    dac_map_write(0x00010010, 0x00);
+    dac_pdn_up(0x40);                       /* PDN_ASP off                 */
+    dac_map_write(0x00010010, 0x99);
+    dac_map_write(0x00080032, 0x20);
+    dac_pdn_up(0x10);                       /* PDN_HP off                  */
+    dac_delay_ms(10);
+    dac_map_write(0x00080032, 0x00);
+    dac_map_write(0x00010010, 0x00);
+
+    s_step = DAC_STEP_VOLUME;
+    dac_map_write(0x0001000B, rt->dac);
+    dac_delay_ms(10);
+
+    s_step = DAC_STEP_UNMUTE;
+    /* Hardware mute release (stock output enable, m033 0x308E1B6): GPIO0.12
+     * low, 10 ms, GPIO2.1 LOW (GPIO2.1 high = muted; the stock raises it
+     * before every stop, 0x308D8C2), GPIO2.14 high. The DAC volume is still
+     * 0xFF here, so the release itself is silent. */
+    ap30_gpio_out(0, 12, 0);
+    dac_delay_ms(10);
+    ap30_gpio_out(2, 1, 0);
+    ap30_gpio_out(2, 14, 1);
+    if (s_fade_ms > 0) {
+        s_volume_atten = 0xFF;              /* fade_in() ramps it up       */
+    } else {
+        uint8_t target = s_volume_atten;
+
+        s_volume_atten = 0xFF;
+        dac_volume_ramp(0xFF, target);      /* soft, from mute             */
+        s_volume_atten = target;
+    }
+    s_step = DAC_STEP_DONE;
+    return DAC_OK;
 #endif
 
     /* Ref order (FUN_03056550): power/reset GPIOs FIRST, then gates,
@@ -407,9 +559,10 @@ void audio_output_clear_played(void)
 void audio_output_power_off(void)
 {
 #ifdef BOARD_AP30
-    s_dac_ready = 0;
-    s_fmt_valid = 0;
-    return;                         /* see ao_configure_rate */
+    if (!s_dac_ready) {
+        s_fmt_valid = 0;
+        return;                     /* never brought up: nothing to stop */
+    }
 #endif
     dac_output_off();
     s_dac_ready = 0;
@@ -515,6 +668,60 @@ void audio_output_set_volume_db(int db)
     s_volume_atten = code;
 }
 
+/* Same level change in ONE register write (the DAC's PCM_SZC soft ramp still
+ * smooths the step). For the polled USB DAC loop: the 2 ms/step ramp above
+ * blocks it long enough to miss isochronous packets (field report: stutter
+ * on every wheel step or PC volume change). */
+void audio_output_set_volume_db_now(int db)
+{
+    uint8_t code;
+
+    s_volume_db = db;
+    code = ao_user_atten();
+    if (!s_dac_ready || s_volume_atten == 0xFF) {
+        if (!s_dac_ready)
+            s_volume_atten = code;
+        return;
+    }
+    dac_volume_set(code);
+    s_volume_atten = code;
+}
+
+/* One step of a non-blocking ramp toward `db`: moves the register at most
+ * `max_codes` (0.5 dB each) and returns nonzero while not there yet. The
+ * USB DAC calls it once per bus frame, so a big jump (wheel spun, PC slider
+ * dragged) glides over tens of ms instead of landing as one click. */
+int audio_output_volume_step(int db, int max_codes)
+{
+    int code, v;
+
+    s_volume_db = db;
+    code = ao_user_atten();
+    if (!s_dac_ready || s_volume_atten == 0xFF) {
+        if (!s_dac_ready)
+            s_volume_atten = (uint8_t)code;
+        return 0;
+    }
+    v = s_volume_atten;
+    if (v == code)
+        return 0;
+#ifdef BOARD_AP30
+    if (dac_volume_async_poll())
+        return 1;                       /* previous step still on the bus */
+#endif
+    if (code > v)
+        v = (v + max_codes > code) ? code : v + max_codes;
+    else
+        v = (v - max_codes < code) ? code : v - max_codes;
+#ifdef BOARD_AP30
+    dac_volume_async((uint8_t)v);
+#else
+    dac_volume_set((uint8_t)v);
+#endif
+    s_volume_atten = (uint8_t)v;
+    return v != code;
+}
+
 void audio_output_set_filter(int filter)
 {
     s_filter = dac_filter_clamp(filter);
@@ -524,6 +731,41 @@ void audio_output_set_filter(int filter)
      * as EchoPod's filter picker does. */
     if (s_dac_ready)
         dac_map_write(0x00090000, dac_filter_get(s_filter)->reg);
+}
+
+void audio_output_set_gain(int high)
+{
+    high = high ? 1 : 0;
+    if (high == s_hp_gain_high)
+        return;
+    s_hp_gain_high = high;
+#ifdef BOARD_AP30
+    /* Before the first configure() only cache it: the bring-up writes it.
+     * Live: silence (volume + hardware mute), power the HP stage down, change
+     * OUT_FS, power it back up, restore the level. */
+    if (s_dac_ready) {
+        uint8_t level = s_volume_atten;
+        uint8_t v = 0xFF;
+
+        if (level != 0xFF)
+            dac_volume_ramp(level, 0xFF);
+        ap30_gpio_out(2, 1, 1);                 /* hardware mute           */
+        if (dac_map_read(0, 0x00020000, &v) == DAC_OK)
+            dac_map_write(0x00020000, (uint8_t)(v | 0x10u));   /* PDN_HP  */
+        dac_delay_ms(2);
+        dac_map_write(0x00080000, ao_hp_ctl1());
+        dac_map_write(0x00010010, 0x99);
+        dac_map_write(0x00080032, 0x20);
+        dac_pdn_up(0x10);
+        dac_delay_ms(10);
+        dac_map_write(0x00080032, 0x00);
+        dac_map_write(0x00010010, 0x00);
+        ap30_gpio_out(2, 1, 0);
+        if (level != 0xFF)
+            dac_volume_ramp(0xFF, level);
+        s_volume_atten = level;
+    }
+#endif
 }
 
 void audio_output_set_bluetooth_level(int louder)

@@ -503,6 +503,11 @@ void player_set_dac_filter(int filter)
     s_pl_dac_filter = filter;
 }
 
+void player_set_gain(int high)
+{
+    (void)high;
+}
+
 void player_set_bluetooth_level(int louder)
 {
     s_pl_bt_level = louder ? 1 : 0;

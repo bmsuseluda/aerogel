@@ -38,11 +38,16 @@
 #define THEME_COLOR_BAR_FG    (theme_get()->accent)   /* bar fill        */
 #define THEME_COLOR_WARN      (theme_get()->danger)   /* errors          */
 
-/* ---- typography (font contract: font8x8 cell, 12 px line pitch) -------- */
-#define THEME_FONT_NAME        "builtin-8x8"
-#define THEME_FONT_W           8   /* advance per character, px             */
-#define THEME_FONT_H           8   /* glyph height, px                      */
-#define THEME_LINE_H           12  /* line pitch, px (contract)             */
+/* ---- typography --------------------------------------------------------
+ * Built-in 8x8 (8 px cell, 12 px pitch) until /.rechord/FONT12.BIN loads
+ * (drivers/font12.c): then 6 px half-width cells, 12 px glyphs, 14 px pitch.
+ * THEME_TEXT_W() takes font_cells() units. */
+extern unsigned char g_font12;
+int font_cells(const char *s);          /* drivers/font.c */
+#define THEME_FONT_NAME        (g_font12 ? "fusion-pixel-12" : "builtin-8x8")
+#define THEME_FONT_W           (g_font12 ? 6 : 8)    /* px per cell          */
+#define THEME_FONT_H           (g_font12 ? 12 : 8)   /* glyph height, px     */
+#define THEME_LINE_H           (g_font12 ? 14 : 12)  /* line pitch, px       */
 #define THEME_TEXT_YOFF        1   /* glyph top offset inside its line      */
 
 /* ---- layout geometry (theme package data; built-in defaults otherwise) - */
@@ -51,7 +56,12 @@
  * struct, so no screen ever falls back to hardcoded coordinates. */
 #define THEME_PAD              (theme_layout()->pad)
 #define THEME_TITLE_H          (theme_layout()->title_h)
+#ifdef BOARD_AP30
+/* AP30: taller title bar, text centred in it. */
+#define THEME_TITLE_TEXT_Y     ((THEME_TITLE_H - THEME_FONT_H) / 2 - THEME_TEXT_YOFF)
+#else
 #define THEME_TITLE_TEXT_Y     2   /* title text baseline offset in bar     */
+#endif
 #define THEME_ITEM_H           (theme_layout()->item_h)
 /* Lists start right under the title bar. The animated band belongs to the
  * declarative skin home (selected by the package's `home=` key), not to

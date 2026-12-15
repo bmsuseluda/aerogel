@@ -63,6 +63,12 @@ MEMORY
        0x03087F8C and booted). Do NOT raise this to 0x0308C000 again. */
     FW_CODE (rx)  : ORIGIN = 0x03050000, LENGTH = 0x00031000   /* AP30: to 0x03081000 */
 
+    /* AP30: second code window past the ROM's workspace. The ROM loads the
+       whole module-0 length (the packer sets it to cover this), and the
+       bigtest showed 0x03083000..0x03088000 arrives intact; only
+       0x03081000..0x03083000 is clobbered during boot (left as a hole). */
+    FW_CODE2 (rx) : ORIGIN = 0x03083000, LENGTH = 0x00005000   /* to 0x03088000 */
+
     /* FW_RAM: initialized data + bss.  Starts at the top of the main stack
        (SP = 0x03004000); the 16 KiB BELOW 0x03004000 is the stack zone
        0x03000000..0x03004000 and must never hold data.
@@ -100,7 +106,20 @@ SECTIONS
         KEEP(*(.vectors))
     } > FW_CODE
 
-    .text ALIGN(4) :
+    /* AP30: the skin engine runs from the second window. Listed before .text
+       so these input sections match here first. Nothing here may be needed
+       before the ROM hands over (it is ordinary code, called from the UI). */
+    .text2 :
+    {
+        *theme_skin.o(.text* .rodata*)
+        *theme_pkg.o(.text* .rodata*)
+        *usb_dac_rknanoc.o(.text* .rodata*)   /* polled UAC2 DAC */
+        *art_embed.o(.text* .rodata*)         /* cover art (embedded / folder) */
+        *jpeg_small.o(.text* .rodata*)
+        . = ALIGN(4);
+    } > FW_CODE2
+
+    .text : ALIGN(4)   /* not ".text ALIGN(4) :": that would take '.' from .text2 */
     {
         *(.text*)
         *(.rodata*)

@@ -14,9 +14,11 @@
  * the file's sectors once, so the fault path never touches the FS.
  */
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "drivers/display.h"
+#include "drivers/font12.h"
 #include "drivers/emmc.h"
 #include "drivers/panel_io.h"
 #include "drivers/rknano_i2s.h"
@@ -39,10 +41,20 @@ static const char *s_build;
 #define SCB_MMFAR (*(volatile uint32_t *)0xE000ED34u)
 #define SCB_BFAR  (*(volatile uint32_t *)0xE000ED38u)
 
+static int frame_ok(uint32_t f);
+
 void crash_arm(void)
 {
     s_nsec = (uint8_t)fs_target_file_sectors(RECHORD_CRASH, s_lba,
                                              CRASH_SECTORS);
+    /* Same lifecycle as the record: every (re)mount, so a font the PC
+     * replaced over USB is picked up at its new sectors. */
+    {
+        int r = font12_init(RECHORD_FONT12);
+
+        if (r != 0)
+            log_printf("font: FONT12.BIN not usable (%d), 8x8 font", r);
+    }
 }
 
 void crash_boot(const char *build)
@@ -107,6 +119,7 @@ void crash_fault(uint32_t sp, uint32_t pc, uint32_t lr, uint32_t psr)
     unsigned i;
 
     __asm__ volatile("cpsid i" ::: "memory");
+    font12_disable();                /* the fault path never reads the card */
     r.pc = pc;
     r.lr = lr;
     r.psr = psr;
@@ -116,16 +129,37 @@ void crash_fault(uint32_t sp, uint32_t pc, uint32_t lr, uint32_t psr)
     r.mmfar = SCB_MMFAR;
     r.bfar = SCB_BFAR;
 
-    /* 1. Save first: if anything below faults again the record is on disk. */
-    (void)log_tail(tail, (int)sizeof tail - 400);
+    /* 1. Save first: if anything below faults again the record is on disk.
+     * Forensics ahead of the log tail: the last SD command and fs_read
+     * caller, then the words just above the exception frame (the faulting
+     * code's caller frames; the handler moved MSP away from them). */
+    {
+        int k = 0;
+
+        if (frame_ok(sp) && frame_ok(sp + 32u + 64u)) {
+            const volatile uint32_t *w = (const volatile uint32_t *)(sp + 32u);
+
+            for (i = 0; i < 24u; i += 4u)
+                k += snprintf(tail + k, 48, "stk %08lx %08lx %08lx %08lx\n",
+                              (unsigned long)w[i], (unsigned long)w[i + 1],
+                              (unsigned long)w[i + 2], (unsigned long)w[i + 3]);
+        }
+        (void)log_tail(tail + k, (int)sizeof tail - 400 - k);
+    }
     crash_format((char *)buf, sizeof buf, &r, s_build, log_now_ms(), tail);
     for (i = 0; i < s_nsec; i++)
         (void)emmc_panic_write(s_lba[i], 1u, (const uint8_t *)buf + i * 512u);
 
-    /* 2. Tell the user instead of freezing. */
+    /* 2. Tell the user instead of freezing. No audio pump from here. */
+    display_pump = 0;
+    fs_pump = 0;
     backlight_on();
     display_fill_rect(0, 0, DISPLAY_W - 1, DISPLAY_H - 1, 0x6000u);
+#ifdef BOARD_AP30
+    crash_line(0, "Aerogel crashed");
+#else
     crash_line(0, "ReChord crashed");
+#endif
     hex(line, "pc ", pc);
     crash_line(2, line);
     hex(line, "lr ", lr);
@@ -133,22 +167,53 @@ void crash_fault(uint32_t sp, uint32_t pc, uint32_t lr, uint32_t psr)
     hex(line, "cfsr ", r.cfsr);
     crash_line(4, line);
     crash_line(6, s_nsec ? "saved: /.rechord/CRASH" : "not saved (no file)");
-    crash_line(7, "powering off...");
+    /* On VBUS the rail cut cannot switch us off: say what to do instead. */
+    crash_line(7, usb_cable() ? "USB in: unplug to power off"
+                              : "powering off...");
     display_flush_rows(0, DISPLAY_H - 1);
 
     /* 3. Off on battery (a few seconds to read it); on USB, stay here. */
     for (i = 0; i < 1500u; i++)
         delay_loops(200000);
-    if (!usb_cable())
-        board_power_off();
-    for (;;)
-        __asm__ volatile("");
+    /* On USB, wait here until the cable is pulled, then switch off. */
+    for (;;) {
+        if (!usb_cable())
+            board_power_off();
+        delay_loops(200000);
+    }
 }
 
 /* HardFault entry: pick the stack the exception used, read the stacked PC/LR/
  * xPSR only if that stack lies inside the AP stack zone (an overflowed stack
  * would fault again here and lock the core), then move MSP to the top of the
  * zone and continue in C. Nothing returns to the faulting code. */
+/* A plausible exception frame address: inside a stack, room for 8 words. */
+static int frame_ok(uint32_t f)
+{
+#ifdef BOARD_AP30
+    extern uint32_t ap_stack[];
+    uint32_t lo = (uint32_t)ap_stack, hi = lo + 10u * 1024u;
+
+    if (f >= lo && f + 32u <= hi)
+        return 1;
+#endif
+    return f >= 0x03000000u && f + 32u <= 0x03004000u;
+}
+
+void crash_entry(uint32_t *frame) __attribute__((noreturn, used));
+void crash_entry(uint32_t *frame)
+{
+    uint32_t f = (uint32_t)frame;
+
+    if (frame_ok(f))
+        crash_fault(f, frame[6], frame[5], frame[7]);
+    crash_fault(f, 0, 0, 0);
+}
+
+/* The crash code runs on a fresh stack at 0x03003000, in the old stack zone
+ * but below the words the stray DMA hits (0x03003C54 / 0x03003CCC); on AP30
+ * the live stack is elsewhere (ap_startup.c), so the faulting frames stay
+ * intact for the record's stack words. crash_fault needs ~4.5 KiB. */
 void crash_handler(void) __attribute__((naked, used));
 void crash_handler(void)
 {
@@ -157,25 +222,14 @@ void crash_handler(void)
         "ite   eq\n"
         "mrseq r0, msp\n"
         "mrsne r0, psp\n"
-        "movs  r1, #0\n"
-        "movs  r2, #0\n"
-        "movs  r3, #0\n"
-        "movw  r12, #0x0000\n"
-        "movt  r12, #0x0300\n"            /* 0x03000000: stack floor */
-        "cmp   r0, r12\n"
-        "blo   1f\n"
-        "movw  r12, #0x3FE0\n"
-        "movt  r12, #0x0300\n"            /* top - one exception frame */
-        "cmp   r0, r12\n"
-        "bhi   1f\n"
-        "ldr   r1, [r0, #24]\n"           /* stacked PC  */
-        "ldr   r2, [r0, #20]\n"           /* stacked LR  */
-        "ldr   r3, [r0, #28]\n"           /* stacked xPSR */
-        "1:\n"
+#ifdef BOARD_AP30
+        "movw  r12, #0x3000\n"
+#else
         "movw  r12, #0x4000\n"
-        "movt  r12, #0x0300\n"            /* 0x03004000: stack top */
+#endif
+        "movt  r12, #0x0300\n"
         "mov   sp, r12\n"
-        "b     crash_fault\n");
+        "b     crash_entry\n");
 }
 
 #ifdef AP_CRASH_TEST

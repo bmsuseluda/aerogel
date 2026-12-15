@@ -45,6 +45,7 @@ void ui_run(void);                  /* run until ui_quit() — skeleton loop  */
 void ui_quit(void);                 /* leave ui_run()                       */
 void ui_handle_event(const input_event_t *ev); /* dispatch to top screen    */
 void ui_render(void);               /* draw top screen, flush dirty rows    */
+extern void (*ui_overlay_hook)(void); /* drawn over the top screen, or NULL */
 
 /* ---- screen stack ----------------------------------------------------- */
 

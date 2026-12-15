@@ -23,7 +23,13 @@ typedef enum input_key {
     KEY_SELECT = 3,
     KEY_BACK = 4,
     KEY_POWER = 5,
-    KEY_MENU = 6
+    KEY_MENU = 6,
+    /* AP30 D-pad left/right. Raw only on Now Playing and settings lists;
+     * elsewhere RIGHT is SELECT and LEFT is dropped (input_poll). */
+    KEY_LEFT = 7,
+    KEY_RIGHT = 8,
+    /* AP30 Select (left slanted key): jump to Now Playing from anywhere. */
+    KEY_PLAYING = 9
 } input_key_t;
 
 /* One key event.
@@ -62,6 +68,8 @@ typedef struct {
  * Returns 1 if an event was delivered, 0 if the queue is empty,
  * INPUT_ERR_ARG if ev is NULL. */
 int input_poll(input_event_t *ev);
+/* 1: deliver KEY_LEFT/KEY_RIGHT as-is; 0 (default): as KEY_BACK/KEY_SELECT. */
+void input_set_dpad_raw(int raw);
 
 /* Push an event (ISR / driver / host-mock entry point).
  * Returns INPUT_OK, or INPUT_ERR_ARG for an unknown type, or INPUT_ERR_FULL
@@ -135,7 +143,8 @@ void input_set_clock(unsigned (*ms)(void));
 
 /* Which keys auto-repeat while held (the user's hold-to-repeat: the vol
  * keys double as UI up/down). No other key repeats. */
-#define INPUT_REPEATS(k) ((k) == KEY_UP || (k) == KEY_DOWN)
+#define INPUT_REPEATS(k) ((k) == KEY_UP || (k) == KEY_DOWN || \
+                          (k) == KEY_LEFT || (k) == KEY_RIGHT)
 
 #define INPUT_OK        0
 #define INPUT_ERR_ARG (-1)

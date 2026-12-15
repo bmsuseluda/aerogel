@@ -128,7 +128,7 @@ void player_screen_set_track(const char *title, uint32_t duration_s);
 void player_screen_set_artist(const char *artist);   /* BRNOMT-72 */
 void player_screen_set_position(uint32_t position_s);
 void player_screen_set_volume(int volume_db);   /* -60..0 dB */
-void player_screen_set_format(int bits, long sample_rate);  /* stream format */
+void player_screen_set_format(int bits, long sample_rate, long dsd_rate);  /* stream format */
 void player_screen_set_playlist(int pos, int count);        /* BRNOMT-90 i/N */
 void player_screen_set_modes(int repeat, int shuffle);      /* BRNOMT-90 mode */
 void player_screen_set_playing(bool playing);
@@ -139,6 +139,9 @@ void player_screen_sync_state(void);
 void player_screen_set_status(const char *msg);
 /* Re-sync title/position/state from the player module (app loop). */
 void player_screen_refresh(void);
+/* AP30: the cover changed or the framebuffer was drawn over outside the
+ * screen stack (USB card): redraw the album art on the next render. */
+void player_screen_art_invalidate(void);
 
 /* Repaint just the package's dynamic primitives (0 = no dyn rects). */
 int  player_screen_animate(void);
@@ -166,6 +169,9 @@ extern const ui_screen_t quick_playlist_screen;
 /* Bluetooth (Settings > Interface > Bluetooth): on/off, remembered devices,
  * pairing. The policy lives in services/bt_link.c. */
 extern const ui_screen_t bluetooth_screen;
+/* A Settings category list (Playback / Interface): D-pad Left/Right step
+ * the selected value on the AP30, so the app delivers them raw here. */
+extern const ui_screen_t settings_group_screen;
 
 /* Live theme selection changed: the app syncs the home renderer while this
  * screen remains open (BRNOMT-69). */

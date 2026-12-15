@@ -171,6 +171,9 @@ void ipc_b_set_dac_filter(int filter);
 /* Bluetooth level: 1 = Louder (wired level), 0 = Standard (6.5 dB cut). */
 void ipc_b_set_bluetooth_level(int louder);
 
+/* AP30 headphone gain: 0 = Low, 1 = High. */
+void ipc_b_set_gain(int high);
+
 /* Announce a new track on an EXISTING stream (gapless continuation). The B
  * core is NOT restarted: the PCM ring keeps its read cursor and the stream
  * keeps flowing, so adjacent same-format tracks join sample-accurately with

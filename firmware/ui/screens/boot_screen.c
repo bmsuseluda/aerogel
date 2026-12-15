@@ -64,7 +64,7 @@ void boot_screen_status(int line, const char *fmt, ...)
  * single-weight bitmap font). */
 static void draw_centered_weighted(const char *s, int y, uint16_t fg)
 {
-    int x = (DISPLAY_W - THEME_TEXT_W((int)strlen(s))) / 2;
+    int x = (DISPLAY_W - THEME_TEXT_W(font_cells(s))) / 2;
 
     if (x < 0)
         x = 0;
@@ -74,7 +74,7 @@ static void draw_centered_weighted(const char *s, int y, uint16_t fg)
 
 static void draw_centered(const char *s, int y, uint16_t fg)
 {
-    int x = (DISPLAY_W - THEME_TEXT_W((int)strlen(s))) / 2;
+    int x = (DISPLAY_W - THEME_TEXT_W(font_cells(s))) / 2;
 
     if (x < 0)
         x = 0;

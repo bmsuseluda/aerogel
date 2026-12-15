@@ -36,7 +36,10 @@ BUILD_DIR    := build
 # build targets stay in this file so the graph lives in one place.
 # Header-change tracking for the product pipeline (missing build/cfw once left
 # a stale 64 KiB ipc_b_target.o in a flashable image).
--include $(shell find build/cfw -name "*.d" 2>/dev/null)
+# AP30 builds use CFW_BUILD_DIR=build/ap30: include its .d files too, or a
+# header change leaves stale objects (field crash: settings_view.o built with
+# the old settings_t smashed its own return address on every settings save).
+-include $(shell find build/cfw $(CFW_BUILD_DIR) -name "*.d" 2>/dev/null)
 
 include firmware/ap.mk
 
@@ -71,6 +74,7 @@ BB_CORE_SRCS := \
   firmware/player/codecs/flac.c \
   firmware/player/codecs/mp3.c \
   firmware/player/codecs/wav.c \
+  firmware/player/codecs/dsd.c \
   firmware/player/tags.c \
   firmware/player/rg_math.c \
   firmware/dsp/eq_bank.c \

@@ -214,6 +214,9 @@ void ui_handle_event(const input_event_t *ev)
 
 /* ---- render ----------------------------------------------------------- */
 
+/* Drawn after the top screen on every render (AP30 volume overlay). */
+void (*ui_overlay_hook)(void);
+
 void ui_render(void)
 {
     const ui_screen_t *top = ui_top_screen();
@@ -223,6 +226,8 @@ void ui_render(void)
         return;
     if (top->draw)
         top->draw();
+    if (ui_overlay_hook)
+        ui_overlay_hook();
 
     for (i = 0; i < s_dirty_count; i++)
         display_flush_rows(s_dirty[i].y0, s_dirty[i].y1);

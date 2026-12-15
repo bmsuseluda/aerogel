@@ -336,6 +336,13 @@ void bfs_stats_take(unsigned long *gap_max, unsigned long *rd_max)
 
 void bfs_poll(void)
 {
+    /* Re-entry guard: the FS pump (fs_pump) calls bfs_poll after every SD
+     * read, including the reads bfs_poll itself makes. */
+    static int s_busy;
+
+    if (s_busy)
+        return;
+    s_busy = 1;
     if (s_cur.io != 0 && s_clock != 0) {
         unsigned long now = s_clock();
 
@@ -347,4 +354,5 @@ void bfs_poll(void)
     }
     poll_svc(&s_cur);
     poll_svc(&s_pre);
+    s_busy = 0;
 }

@@ -13,8 +13,15 @@
 #ifndef RECHORD_THEME_PKG_H
 #define RECHORD_THEME_PKG_H
 
+#ifdef BOARD_AP30
+/* AP30: the canvas is the corner-safe viewport (DISPLAY_W x DISPLAY_H in
+ * drivers/display.h); skins see screen_w/screen_h = 270 x 216. */
+#define THEME_LAYOUT_MAX_W 270
+#define THEME_LAYOUT_MAX_H 216
+#else
 #define THEME_LAYOUT_MAX_W 320
 #define THEME_LAYOUT_MAX_H 170
+#endif
 
 #define THEME_ASSET_MAX      8
 #define THEME_ASSET_NAME_MAX 16

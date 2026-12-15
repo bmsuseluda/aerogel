@@ -34,6 +34,8 @@ typedef struct {
     int  cursor;
     int  top;
     char value[24];            /* the chosen name (songs mode) */
+    int  name_cursor;          /* names-list position to return to on BACK */
+    int  name_top;
 } cat_state_t;
 
 static cat_state_t s_cat;
@@ -134,6 +136,8 @@ void library_cat_open(int cat)
     s_cat.mode = (cat == MQ_ALL || cat_is_special(cat)) ? 1 : 0;
     s_cat.cursor = 0;
     s_cat.top = 0;
+    s_cat.name_cursor = 0;
+    s_cat.name_top = 0;
     s_cat.value[0] = '\0';
     (void)cat_query_init();
 }
@@ -274,7 +278,12 @@ static void cat_play(int idx)
          * the gapless pre-open needs two (ring + AP codec) -> "open failed". */
         mq_done();
         if (rc != PLAYER_OK) {
+            /* mq_done() emptied the list: rebuild it, or the screen falls
+             * back to "no matches" (field report). Show the error on the
+             * player screen, as the Files browser does. */
+            (void)cat_query_init();
             player_screen_set_status("cannot open track");
+            ui_push_screen(&player_screen);
             return;
         }
     }
@@ -376,6 +385,8 @@ static void cat_handle_event(const input_event_t *ev)
             if (v == 0)
                 break;
             snprintf(s_cat.value, sizeof s_cat.value, "%s", v);
+            s_cat.name_cursor = s_cat.cursor;   /* BACK returns here */
+            s_cat.name_top = s_cat.top;
             s_cat.mode = 1;
             s_cat.cursor = 0;
             s_cat.top = 0;
@@ -385,12 +396,14 @@ static void cat_handle_event(const input_event_t *ev)
         break;
     case KEY_BACK:
         if (s_cat.mode && s_cat.cat != MQ_ALL && s_cat.cat < MQ_COUNT) {
-            /* back to the names of this category */
+            /* back to the names of this category, on the entry that was
+             * opened (not the top of the list) */
             s_cat.mode = 0;
             s_cat.value[0] = '\0';
-            s_cat.cursor = 0;
-            s_cat.top = 0;
+            s_cat.cursor = s_cat.name_cursor;
+            s_cat.top = s_cat.name_top;
             (void)mq_names_init(s_cat.cat);
+            cat_ensure_visible(cat_total());
             ui_invalidate_all();
         } else {
             ui_pop_screen();

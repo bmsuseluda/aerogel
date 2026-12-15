@@ -193,7 +193,7 @@ static void test_key_field_mapping(void)
 
     s.volume_db = 0;
     settings_cycle(&setting_schema[9], &s, +1);
-    CHECK_EQ_INT(s.volume_db, -60);
+    CHECK_EQ_INT(s.volume_db, -91);   /* -inf step */
     settings_cycle(&setting_schema[9], &s, -1);
     CHECK_EQ_INT(s.volume_db, 0);
 

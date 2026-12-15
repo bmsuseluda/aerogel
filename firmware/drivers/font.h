@@ -42,6 +42,19 @@ typedef struct {
  */
 const uint8_t *font_glyph(uint8_t ch);
 
+/* Cells a UTF-8 string occupies when drawn (one per character). */
+int font_cells(const char *s);
+
+/* Bytes of s that fit in max_cells cells, cut at a character boundary. */
+int font_fit(const char *s, int max_cells);
+
+/* Next code point of a UTF-8 string (advances *ps); 0xFFFFFFFF = broken. */
+uint32_t font_utf8_next(const char **ps);
+
+/* Next UTF-8 character of *ps as a glyph in g[8] (advances *ps; *ps must
+ * not be at the terminator). 0 = nothing to draw (broken sequence). */
+int font_glyph_next(const char **ps, uint8_t g[8]);
+
 /*
  * Draw an ASCII string with its top-left cell at (x, y). Opaque: cell
  * pixels get 'fg' where the glyph bit is set, 'bg' where it is clear.

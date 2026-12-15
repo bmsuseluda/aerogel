@@ -37,6 +37,10 @@ extern "C" {
  * extended-header flag are reported as "nothing found" instead of being
  * misparsed (their frame layout differs). Returns TAG_HAVE_* flags. */
 int tags_read_id3v2(codec_io_t *io, codec_meta_t *meta, codec_replaygain_t *rg);
+/* Same, for a tag starting at absolute offset `base` (DSF metadata pointer,
+ * DFF "ID3 " chunk body). */
+int tags_read_id3v2_at(codec_io_t *io, long base, codec_meta_t *meta,
+                       codec_replaygain_t *rg);
 
 /* Read a Vorbis comment block at [offset, offset+length) in `io` — the
  * spec layout vendor_length + vendor + count + entries (a FLAC codec passes

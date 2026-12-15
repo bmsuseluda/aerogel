@@ -3,10 +3,12 @@
  * Main() after the splash. Keys come from the board (keys_adc/keys_power),
  * are debounced by input_scan() and dispatched to the screen stack.
  */
+#include "vol_range.h"
 #include <stdio.h>
 #include <string.h>
 
 #include "drivers/display.h"
+#include "drivers/font12.h"
 #include "drivers/emmc.h"
 #include "drivers/panel_io.h"
 #include "drivers/usb_msc.h"
@@ -32,6 +34,7 @@
 #include "services/resume.h"
 #include "services/input.h"
 #include "services/art_pack.h"
+#include "services/art_embed.h"
 #include "services/eq_profile.h"
 #include "services/output_mem.h"
 #include "services/bt_link.h"
@@ -41,6 +44,11 @@
 #include "drivers/core_b.h"
 #include "drivers/jack.h"
 #include "drivers/bt_hw.h"
+#ifdef BOARD_AP30
+#include "drivers/wheel_ap30.h"
+#include "ui/screens/home_ap30.h"
+#include "ui/screens/vol_osd_ap30.h"
+#endif
 #include "player.h"
 #include "player/ipc_b.h"
 #include "ui/ui.h"
@@ -80,6 +88,8 @@ static uint32_t s_user;              /* user volume start, 0 = unknown */
 static char s_emmc[32], s_usb[32] = "plug in", s_sd[32];
 static int s_sd_in = -1;
 static int s_volume_seen;            /* last volume persisted (see loop) */
+static unsigned s_cable_edge_ms = 0x80000000u; /* last VBUS change (ap_ms) */
+static const ui_screen_t usb_choice_screen;    /* defined with the chooser */
 static int s_art_dirty;              /* new track: look up its cover      */
 static unsigned s_log_ms;            /* last periodic log flush (see loop) */
 static unsigned s_batt_ms;           /* last battery poll (see loop) */
@@ -161,6 +171,9 @@ void SysTick_Handler(void)
      * main loop never busy-waits on it. The completed scan is picked up by
      * keys_scan_take() in the loop. */
     keys_scan_tick();
+#ifdef BOARD_AP30
+    wheel_tick();
+#endif
 }
 
 static unsigned ap_ms(void)
@@ -170,6 +183,9 @@ static unsigned ap_ms(void)
 
 static void ap_clock_init(void)
 {
+#ifdef BOARD_AP30
+    wheel_init();    /* before SysTick starts polling it */
+#endif
     AP_SYST_RVR = AP_CYCLES_PER_MS - 1u;   /* exactly 1 ms @ 200 MHz      */
     AP_SYST_CVR = 0;
     AP_SYST_CSR = 7u;                /* CLKSOURCE | TICKINT | ENABLE        */
@@ -219,6 +235,8 @@ static int log_write_file(const char *path, const char *text, unsigned len)
 static void usb_storage_run(void);
 static void usb_storage_entry(void)
 {
+    /* The PC takes the card: pause first (the music is read from it). */
+    (void)player_pause();
     (void)log_flush("usb");
     usb_storage_run();
 }
@@ -285,6 +303,9 @@ static void index_run(const char *title, int full)
         panel_io_delay_ms(1);
     while (keys_power() || keys_adc() < 1000)
         panel_io_delay_ms(1);
+    /* A rebuild runs ~1 min: that is not idle time (field report: the
+     * screen timed out the moment the result was dismissed). */
+    s_idle_ms = s_input_ms = (unsigned)ap_ms();
 }
 
 static void index_update_run(void)  { index_run("Update index", 0); }
@@ -306,8 +327,20 @@ static const char *index_text(void)
 }
 
 /* Read-only eMMC probe for the root menu: size and user volume start. */
+static void sd_probe(void);
+
 static void emmc_probe(void)
 {
+#ifdef BOARD_AP30
+    /* AP30 internal storage is raw NAND behind the closed Rockchip FTL, not
+     * eMMC (CMD1 never answers; it used to cost 8 s of boot). Aerogel's
+     * files live on the SD card: mount it now, before settings/theme load,
+     * so the loop's card watcher starts from the current state. */
+    snprintf(s_emmc, sizeof s_emmc, "NAND, no driver");
+    s_sd_in = sd_present();
+    sd_probe();
+    return;
+#else
     uint32_t user;
     int r = emmc_init();
 
@@ -334,6 +367,7 @@ static void emmc_probe(void)
      * it runs on every boot and never touches what is already there. */
     if (s_user)
         (void)rechord_files_init();
+#endif
 }
 
 static const char *emmc_text(void) { return s_emmc; }
@@ -356,6 +390,15 @@ static void sd_probe(void)
     snprintf(s_sd, sizeof s_sd, "%uM %s %db %s", (unsigned)(sd_sectors() >> 11),
              sd_is_hc() ? "HC" : "SC", sd_bus_width(),
              r ? (r == -3 ? "rd err" : "no fs") : fs_target_type(1));
+#ifdef BOARD_AP30
+    /* The card stands in for the internal volume ("/Internal" resolves to
+     * it, services/fs_target.c): writable, with /.rechord created once. */
+    if (r == 0) {
+        (void)fs_target_set_writer(1, sd_write);
+        log_set_writer(log_write_file);
+        (void)rechord_files_init();
+    }
+#endif
 }
 
 static const char *sd_text(void) { return s_sd; }
@@ -380,6 +423,9 @@ static const char *usbd_text(void)
 #define CARD_BAR_H   20
 #define CARD_KEY_W   (13 * 8)          /* value column */
 #define CARD_RULE_Y  146
+/* 12 px font: title centred in the bar, footer lines 14 px apart. */
+#define CARD_TITLE_Y (g_font12 ? 4 : 6)
+#define CARD_LINE2   (g_font12 ? 20 : 16)
 
 static void line(int row, const char *s)
 {
@@ -388,23 +434,26 @@ static void line(int row, const char *s)
 
 static void kv(int row, const char *k, const char *v)
 {
-    display_fill_rect(0, 8 + row * 14, DISPLAY_W - 1, 8 + row * 14 + 7, CARD_BG);
+    display_fill_rect(0, 8 + row * 14, DISPLAY_W - 1, 8 + row * 14 + 13, CARD_BG);
     display_draw_text(8, 8 + row * 14, k, CARD_DIM, CARD_BG);
     display_draw_text(8 + CARD_KEY_W, 8 + row * 14, v, CARD_FG, CARD_BG);
 }
 
 static void flush_row(int row)
 {
-    display_flush_rows(8 + row * 14, 8 + row * 14 + 7);
+    display_flush_rows(8 + row * 14, 8 + row * 14 + 13);
 }
 
 static void screen_r(const char *title, const char *right)
 {
+#ifdef BOARD_AP30
+    player_screen_art_invalidate();   /* this card paints over the cover */
+#endif
     display_fill_rect(0, 0, DISPLAY_W - 1, DISPLAY_H - 1, CARD_BG);
     display_fill_rect(0, 0, DISPLAY_W - 1, CARD_BAR_H - 1, CARD_FG);
-    display_draw_text(8, 6, title, CARD_BG, CARD_FG);
+    display_draw_text(8, CARD_TITLE_Y, title, CARD_BG, CARD_FG);
     if (right != 0)
-        display_draw_text(DISPLAY_W - 8 - 8 * (int)strlen(right), 6, right,
+        display_draw_text(DISPLAY_W - 8 - (g_font12 ? 6 : 8) * font_cells(right), CARD_TITLE_Y, right,
                           CARD_BG, CARD_FG);
     display_fill_rect(0, CARD_RULE_Y, DISPLAY_W - 1, CARD_RULE_Y, CARD_DIM);
     display_flush_rows(0, DISPLAY_H - 1);
@@ -426,7 +475,7 @@ static void hint(const char *a, const char *b)
     if (a != 0)
         display_draw_text(8, CARD_RULE_Y + 6, a, CARD_DIM, CARD_BG);
     if (b != 0)
-        display_draw_text(8, CARD_RULE_Y + 16, b, CARD_DIM, CARD_BG);
+        display_draw_text(8, CARD_RULE_Y + CARD_LINE2, b, CARD_DIM, CARD_BG);
     display_flush_rows(CARD_RULE_Y + 1, DISPLAY_H - 1);
 }
 
@@ -434,7 +483,7 @@ static void hint(const char *a, const char *b)
 static void footer_progress(const char *what, unsigned pct)
 {
     char b[40];
-    int x1 = DISPLAY_W - 9, y0 = CARD_RULE_Y + 15, y1 = CARD_RULE_Y + 20;
+    int x1 = DISPLAY_W - 9, y0 = CARD_RULE_Y + CARD_LINE2 - 1, y1 = y0 + 5;
 
     if (pct > 100u)
         pct = 100u;
@@ -466,8 +515,8 @@ static void update_progress(const char *what, uint32_t done, uint32_t total)
 /* Boot splash (called from Main before the UI loop) and its step rows. */
 void ap_boot_splash(void)
 {
-    screen_r("ReChord", RECHORD_VERSION_STRING);
-    display_draw_text(8, 8 + 14, "Re-harmonize the Echo Mini", CARD_DIM, CARD_BG);
+    screen_r(PRODUCT_NAME, RECHORD_VERSION_STRING);
+    display_draw_text(8, 8 + 14, PRODUCT_TAGLINE, CARD_DIM, CARD_BG);
     display_flush_rows(0, CARD_BAR_H + 14);
 }
 
@@ -675,7 +724,8 @@ static void screen_sleep(void)
 {
     if (s_screen_off)
         return;
-    if (!s_hold)
+    /* Never bury the USB chooser: it needs an answer. */
+    if (!s_hold && ui_top_screen() != &usb_choice_screen)
         now_playing_bring_to_front();
     s_screen_off = 1;
     bt_link_set_display(0, (unsigned long)ap_ms());
@@ -982,12 +1032,18 @@ static void usb_storage_card(const char *title, int r, uint32_t rd, uint32_t wr)
     char b[32];
 
     screen(title);
+#ifdef BOARD_AP30
+    if (sd_sectors())
+        snprintf(b, sizeof b, "%u MB, read/write", (unsigned)(sd_sectors() >> 11));
+    kv(1, "SD card", sd_sectors() ? b : "no card");
+#else
     snprintf(b, sizeof b, "%u MB, read/write",
              (unsigned)((emmc_sectors() - s_user) >> 11));
     kv(1, "Internal", b);
     if (sd_sectors())
         snprintf(b, sizeof b, "%u MB, read-only", (unsigned)(sd_sectors() >> 11));
     kv(2, "SD card", sd_sectors() ? b : "no card");
+#endif
     snprintf(b, sizeof b, "read %u / wrote %u MB",
              (unsigned)(rd >> 11), (unsigned)(wr >> 11));
     kv(3, "Activity", r || rd || wr ? b : "waiting for the PC");
@@ -996,24 +1052,57 @@ static void usb_storage_card(const char *title, int r, uint32_t rd, uint32_t wr)
     display_flush_rows(0, CARD_RULE_Y);
 }
 
+/* Display-flush pump (display_pump): refill Core B's file ring mid-flush so
+ * a full repaint does not starve playback (field report: short gaps while
+ * navigating). Off while the PC owns the card. */
+static int s_pump_block;
+
+static void ui_audio_pump(void)
+{
+    if (!s_pump_block)
+        bfs_poll();
+}
+
 static void usb_session(void)
 {
+#ifdef BOARD_AP30
+    /* AP30: the card is the only volume; the PC gets it read/write. */
+    const usb_lun_t luns[1] = {
+        { sd_read, sd_write, 0, sd_sectors() },
+    };
+#define USB_LUNS 1
+#else
     const usb_lun_t luns[2] = {
         { emmc_read, emmc_write, s_user, emmc_sectors() - s_user },
         { sd_read, NULL, 0, sd_sectors() },
     };
+#define USB_LUNS 2
+#endif
     uint32_t rd = 0, wr = 0;
     int r;
 
     usb_power_reset();
+    /* An open library list holds the shared scratch region, and MSC needs it
+     * (field log: "usb: exit 7 (storage busy)" when the cable went in while
+     * a list was open). Drop the list; the PC may rewrite the index anyway,
+     * so leave the list screen too. */
+    mq_done();
+    while (ui_top_screen() == &library_cat_screen)
+        ui_pop_screen();
 
     usb_storage_card("USB storage", 0, 0, 0);
     hint("Eject on the PC or press Power.", "Hold Power 2 s to switch off.");
     s_usb_rd = &rd;              /* live Activity row (usb_power_step) */
     s_usb_wr = &wr;
-    r = usb_msc_run(luns, 2, usb_power_step, &rd, &wr);
+    s_pump_block = 1;            /* the PC owns the card now */
+    r = usb_msc_run(luns, USB_LUNS, usb_power_step, &rd, &wr);
+    s_pump_block = 0;
     s_usb_rd = s_usb_wr = 0;
+#ifdef BOARD_AP30
+    sd_probe();                  /* host may have written: re-read the FAT */
+#else
     fs_target_mount(0, "Internal", emmc_read, s_user);   /* host may have written */
+#endif
     crash_arm();                 /* the PC may have moved or removed CRASH */
     snprintf(s_usb, sizeof s_usb, "x%d r%uM w%uM", r, (unsigned)(rd >> 11), (unsigned)(wr >> 11));
     /* Session forensics: how it ended and which SCSI opcode/LUN was last on
@@ -1051,12 +1140,133 @@ static void usb_session(void)
             update_prompt();
         }
     }
+    s_idle_ms = s_input_ms = ap_ms();  /* session = activity (screen timeout) */
     ui_invalidate_all();
+#ifdef BOARD_AP30
+    player_screen_art_invalidate();   /* the USB card drew over the cover */
+    s_art_dirty = 1;                  /* the PC may have replaced ARTPACK */
+#endif
 }
 
 /* UAC1 playback device: the PC sees a 48 kHz/16-bit stereo sound card and
  * every isochronous packet goes straight into the I2S ring. The player is
  * paused first so nothing else owns the DAC. */
+#ifdef BOARD_AP30
+/* DAC session poll hook: the Power key as in storage mode, plus the volume
+ * wheel. The wheel sets the device level (the host's slider only attenuates
+ * below it); the card shows it, and the settings save it after the session. */
+static int s_dac_db;
+static unsigned s_dac_row_ms;        /* last wheel step; 0 = row up to date */
+static int s_dac_row_y;              /* next pixel row to flush; 0 = none   */
+static int s_dac_row_lo = 8 + 4 * 14; /* first pixel row of the next redraw */
+
+/* Only the volume line goes to the panel (8 rows, not the whole card). */
+static void dac_volume_row(void)
+{
+    char b[24];
+
+    vol_text(b, sizeof b - 8, s_dac_db);
+    memcpy(b + strlen(b), " (wheel)", 9);
+    kv(4, "Volume", b);
+    flush_row(4);
+}
+
+extern int usb_dac_sleep;            /* drivers/usb_dac_rknanoc.c */
+static int s_dac_key_down;
+
+/* Live stream format: "192 kHz 24-bit HS" (rate set by the PC). */
+static uint32_t s_dac_fmt_seen;
+
+static void dac_format_row(void)
+{
+    char b[32];
+    uint32_t r = usb_dac_rate();
+
+    if (r == 0u)
+        r = 48000u;
+    if (r % 1000u)
+        snprintf(b, sizeof b, "%lu.%lu kHz %d-bit %s", (unsigned long)(r / 1000u),
+                 (unsigned long)(r % 1000u / 100u), usb_dac_bits(),
+                 usb_dac_high_speed() ? "HS" : "FS");
+    else
+        snprintf(b, sizeof b, "%lu kHz %d-bit %s", (unsigned long)(r / 1000u),
+                 usb_dac_bits(), usb_dac_high_speed() ? "HS" : "FS");
+    kv(1, "Format", b);
+}
+
+static void dac_idle_row(void)
+{
+    kv(3, "Idle (D-pad)", usb_dac_sleep ? "sleep" : "busy");
+}
+
+static int usb_dac_step(void)
+{
+    int steps = wheel_take();
+    int adc, pwr;
+    uint32_t fmt = usb_dac_rate() ^ (uint32_t)usb_dac_bits() << 24 ^
+                   (uint32_t)usb_dac_high_speed() << 31;
+
+    /* Format changed (PC picked a rate / bit depth): redraw rows 1..4,
+     * one pixel row per poll like the volume row. */
+    if (fmt != s_dac_fmt_seen) {
+        s_dac_fmt_seen = fmt;
+        dac_format_row();
+        s_dac_row_ms = (ap_ms() - 300u) | 1u;
+        if (s_dac_row_lo > 8 + 1 * 14)
+            s_dac_row_lo = 8 + 1 * 14;
+    }
+
+    /* Any D-pad key flips the idle mode (hiss A/B test). The row is drawn
+     * into the framebuffer and flushed row by row like the volume row. */
+    if (keys_scan_take(&adc, &pwr)) {
+        int down = adc < 1000;
+
+        if (down && !s_dac_key_down) {
+            usb_dac_sleep = !usb_dac_sleep;
+            dac_idle_row();
+            s_dac_row_ms = (ap_ms() - 300u) | 1u;   /* redraw rows 3..4 now */
+            if (s_dac_row_lo > 8 + 3 * 14)
+                s_dac_row_lo = 8 + 3 * 14;
+        }
+        s_dac_key_down = down;
+    }
+
+    if (steps != 0) {
+        int db = s_dac_db + steps;
+
+        if (db < VOL_OFF_DB)
+            db = VOL_OFF_DB;
+        if (db > 0)
+            db = 0;
+        if (db != s_dac_db) {
+            s_dac_db = db;
+            usb_dac_set_user_db(db);
+            settings_screen_volume_changed(db, ap_ms());
+            s_dac_row_ms = ap_ms() | 1u;
+        }
+    }
+    /* Redraw once the wheel rests, ONE pixel row per poll: even the 8-row
+     * flush blocks this polled loop long enough to lose an isochronous
+     * packet, and a lost packet is a 1 ms hole in the audio = a click. */
+    if (s_dac_row_ms != 0u && (unsigned)(ap_ms() - s_dac_row_ms) >= 300u) {
+        char b[24];
+
+        s_dac_row_ms = 0;
+        vol_text(b, sizeof b - 8, s_dac_db);
+        memcpy(b + strlen(b), " (wheel)", 9);
+        kv(4, "Volume", b);          /* framebuffer only */
+        s_dac_row_y = s_dac_row_lo;
+        s_dac_row_lo = 8 + 4 * 14;
+    }
+    if (s_dac_row_y != 0) {
+        display_flush_rows(s_dac_row_y, s_dac_row_y);
+        if (++s_dac_row_y > 8 + 4 * 14 + 13)
+            s_dac_row_y = 0;
+    }
+    return usb_power_step();
+}
+#endif
+
 static void usb_dac_entry(void)
 {
     usb_dac_diag_t diag = { 0 };     /* a BUSY exit leaves it unwritten */
@@ -1065,13 +1275,41 @@ static void usb_dac_entry(void)
     usb_power_reset();
     (void)log_flush("usb-dac");
     player_pause();
+#ifdef BOARD_AP30
+    /* An open library list holds the scratch region the DAC ring needs
+     * (same as storage: "busy" otherwise). */
+    mq_done();
+    while (ui_top_screen() == &library_cat_screen)
+        ui_pop_screen();
+    s_dac_db = settings_screen_get()->volume_db;
+    usb_dac_set_user_db(s_dac_db);
+    (void)wheel_take();               /* drop stale steps */
+#endif
     screen("USB DAC");
+#ifdef BOARD_AP30
+    s_dac_fmt_seen = 0;
+    kv(1, "Format", "waiting for the PC");
+#else
     kv(1, "Format", "48 kHz, 16-bit stereo");
+#endif
+#ifdef BOARD_AP30
+    kv(2, "On the PC", "pick \"Aerogel USB DAC\"");
+#else
     kv(2, "On the PC", "pick \"ReChord\" as output");
+#endif
+#ifdef BOARD_AP30
+    dac_idle_row();
+    dac_volume_row();
+#else
     kv(3, "Player", "paused");
+#endif
     display_flush_rows(0, CARD_RULE_Y);
     hint("Press Power to leave.", "Hold Power 2 s to switch off.");
+#ifdef BOARD_AP30
+    r = usb_dac_run(usb_dac_step, &diag);
+#else
     r = usb_dac_run(usb_power_step, &diag);
+#endif
     log_printf("usb-dac: exit %d%s alt %u cfg %u pkts %lu frames %lu drop %lu rep %lu",
                r, s_usb_power_hold ? " (power hold)" : "",
                diag.alt, diag.configured, (unsigned long)diag.packets,
@@ -1099,6 +1337,9 @@ static void usb_dac_entry(void)
     }
     while (keys_power())              /* don't leak the exit press */
         panel_io_delay_ms(1);
+    /* The session was user activity: restart the screen/standby windows
+     * (field log: "screen timeout 30 s" fired the moment it ended). */
+    s_idle_ms = s_input_ms = ap_ms();
     ui_invalidate_all();
 }
 
@@ -1465,12 +1706,33 @@ static void usb_console_run(void)
 /* MSC on demand (was the automatic VBUS action; the console owns that now). */
 static void usb_storage_run(void)
 {
+#ifdef BOARD_AP30
+    if (!sd_sectors()) {      /* AP30: the card is the storage */
+        screen("USB storage");
+        line(1, "insert an SD card");
+#else
     if (!s_user) {
         screen("USB storage");
         line(1, "no eMMC user area");
+#endif
         display_flush_rows(0, DISPLAY_H - 1);
+        panel_io_delay_ms(2500);   /* readable before the menu repaints */
         return;
     }
+#ifdef BOARD_AP30
+    /* No cable: don't touch the USB block at all (field report: entering
+     * storage without a cable switched the AP30 off). */
+    if (!usb_cable()) {
+        screen("USB storage");
+        line(1, "connect the USB cable first");
+        display_flush_rows(0, DISPLAY_H - 1);
+        log_printf("usb: storage asked, no cable");
+        panel_io_delay_ms(2500);
+        return;
+    }
+    log_printf("usb: storage start");
+    (void)log_flush("usb-start");
+#endif
     usb_session();
     s_idle_ms = ap_ms();      /* a long MSC session is not standby */
     s_input_ms = s_idle_ms;
@@ -1571,10 +1833,9 @@ static const char *vol_status(void)
     static char buf[24];
     int pct = battery_percent();
 
+    vol_text(buf, sizeof buf - 6, player_get_volume());
     if (pct >= 0)
-        snprintf(buf, sizeof buf, "%d dB %d%%", player_get_volume(), pct);
-    else
-        snprintf(buf, sizeof buf, "%d dB", player_get_volume());
+        snprintf(buf + strlen(buf), sizeof buf - strlen(buf), " %d%%", pct);
     return buf;
 }
 
@@ -1583,14 +1844,23 @@ static const menu_item_t k_root_items[] = {
     { "Library",     NULL, open_library },
     { "Files",       NULL, open_files },
     { "USB storage", NULL, usb_storage_entry },
+#ifdef BOARD_AP30
+    { "Refresh library", NULL, index_rebuild_run },   /* USB DAC: not yet */
+#else
     { "USB DAC",     NULL, usb_dac_entry },
+#endif
     { "Settings",    NULL, open_settings },
     { "System",      NULL, open_system },
 };
 #define ROOT_ITEM_COUNT ((int)(sizeof k_root_items / sizeof k_root_items[0]))
 
 #define RC_BUILD "m9j"
-static const menu_model_t k_root = { "ReChord " RC_BUILD, k_root_items,
+#ifdef BOARD_AP30
+#define ROOT_TITLE "More"            /* reached from the home's "More" row */
+#else
+#define ROOT_TITLE PRODUCT_NAME " " RC_BUILD
+#endif
+static const menu_model_t k_root = { ROOT_TITLE, k_root_items,
                                      ROOT_ITEM_COUNT, vol_status };
 
 /* Keep the stack's root pair in sync with the active package: the classic menu
@@ -1601,6 +1871,21 @@ static void home_stack_sync(void)
 {
     int want = (theme_layout()->home == THEME_HOME_SKIN);
     int i, found = -1;
+#ifdef BOARD_AP30
+    /* AP30: the big-row home stands in whenever the package has no skin
+     * home, and gives way to one that does. */
+    int ap30_found = -1;
+
+    for (i = 0; i < ui_stack_depth(); i++)
+        if (ui_stack_at(i) == &home_ap30_screen) {
+            ap30_found = i;
+            break;
+        }
+    if (want && ap30_found >= 0)
+        (void)ui_remove_screen(ap30_found);
+    else if (!want && ap30_found < 0 && ui_stack_depth() >= 1)
+        (void)ui_insert_screen(1, &home_ap30_screen);
+#endif
 
     for (i = 0; i < ui_stack_depth(); i++)
         if (ui_stack_at(i) == &skin_home_screen) {
@@ -2001,9 +2286,15 @@ void ap_ui_loop(void)
     player_set_replaygain_mode(settings_screen_get()->replaygain_mode); /* BRNOMT-106 */
     player_set_dac_filter(settings_screen_get()->dac_filter); /* 0..4 index */
     player_set_bluetooth_level(settings_screen_get()->bt_level);
+    player_set_gain(settings_screen_get()->hp_gain);
     display_set_brightness(settings_screen_get()->brightness);
     player_screen_set_volume(player_get_volume());
     s_volume_seen = player_get_volume();
+#ifdef BOARD_AP30
+    ui_overlay_hook = vol_osd_draw;
+    display_pump = ui_audio_pump;   /* keep Core B fed through long flushes */
+    fs_pump = ui_audio_pump;        /* ... and through UI-side SD work */
+#endif
     battery_set_charging(usb_cable());
     battery_poll();      /* BRNOMT-83: seed the gauge before the first draw */
     /* Bluetooth: restore the user's choice + remembered devices. The module
@@ -2020,9 +2311,23 @@ void ap_ui_loop(void)
      * one that declares home=skin gets the declarative home inserted above it
      * (BACK still reaches Files/USB/System). */
     skin_home_set_actions(open_library, open_player, open_settings);
+#ifdef BOARD_AP30
+    {
+        static const home_ap30_actions_t act = {
+            open_player, open_library, open_files, open_settings, vol_status,
+        };
+
+        home_ap30_set_actions(&act);
+    }
+#endif
     settings_screen_set_system_opener(open_system);
     settings_screen_set_theme_applied(home_stack_sync);
     home_stack_sync();
+    /* The press that switched the player on may still be held: treat it as
+     * already down with no start time, so its release is neither a short
+     * press (screen off) nor counted toward the 2 s power-off. */
+    s_power_level = keys_power() ? 1 : 0;
+    s_power_t0_set = 0;
     /* BRNOMT-87: the resume restore runs inside the loop, AFTER the first
      * sd_probe() — opening a /SD track before the volume is mounted fails
      * (field log: "resume: open failed" at 0.021 s). */
@@ -2077,6 +2382,23 @@ void ap_ui_loop(void)
                 input_scan(s_key_adc, s_key_power);
             }
         }
+#ifdef BOARD_AP30
+        /* Volume wheel: always volume, on every screen (1 dB per step). The
+         * title row and Now Playing show the value; the watcher below
+         * persists it once the wheel is quiet. */
+        {
+            int steps = wheel_take();
+
+            if (steps != 0 && !s_hold) {
+                player_set_volume(player_get_volume() + steps);
+                player_screen_set_volume(player_get_volume());
+                s_idle_ms = now;
+                s_input_ms = now;
+                if (!s_screen_off)
+                    ui_invalidate_all();
+            }
+        }
+#endif
         cable = usb_cable();
 
         if (sd_present() != s_sd_in) {   /* card inserted / removed */
@@ -2110,20 +2432,40 @@ void ap_ui_loop(void)
 
                 screen_wake();
                 mode = settings_screen_get()->usb_mode;
+                log_printf("usb: cable in, mode %d, top '%s', player %d",
+                           mode, ui_top_screen() ? ui_top_screen()->name : "",
+                           (int)player_get_state());
                 if (mode == 3) {
                     usb_dac_entry();
                 } else if (mode == 2) {
                     usb_storage_entry();
                 } else if (mode == 1) {
                     log_printf("usb: mode charge");
-                } else {
-                    /* ask: choose instead of silently opening storage */
-                    ui_push_screen(&usb_choice_screen);
+                } else if (ui_top_screen() != &usb_choice_screen) {
+                    /* ask: choose instead of silently opening storage. The
+                     * stack holds UI_STACK_MAX screens and a full one made
+                     * the push fail silently (the sporadic "no popup" with
+                     * Library > lists > Now Playing open): drop the oldest
+                     * covered screen above Home that is not Now Playing. */
+                    while (ui_stack_depth() >= UI_STACK_MAX) {
+                        int i = 1;
+
+                        while (i < ui_stack_depth() - 1 &&
+                               ui_stack_at(i) == &player_screen)
+                            i++;
+                        if (!ui_remove_screen(i))
+                            break;
+                    }
+                    if (!ui_push_screen(&usb_choice_screen))
+                        log_printf("usb: chooser push failed, depth %d",
+                                   ui_stack_depth());
                 }
             }
         } else if (!cable && s_cable && ui_top_screen() == &usb_choice_screen) {
             ui_pop_screen();          /* cable pulled while choosing */
         }
+        if (cable != s_cable)
+            s_cable_edge_ms = now;
         s_cable = cable;
 
         /* BRNOMT-75: Power + MENU chord. input_scan() prioritizes the power
@@ -2150,6 +2492,10 @@ void ap_ui_loop(void)
             input_mock_clear();
         }
 
+        /* D-pad left/right: track/seek keys on Now Playing, value steps in
+         * a settings list; elsewhere Right = select, Left = nothing. */
+        input_set_dpad_raw(ui_top_screen() == &player_screen ||
+                           ui_top_screen() == &settings_group_screen);
         while (input_poll(&ev) > 0) {
             /* All four kinds reach the top screen (BRNOMT-93). Hold drops
              * everything except the chord handled above. */
@@ -2167,7 +2513,16 @@ void ap_ui_loop(void)
             /* Screen-off is display-only: keys keep working, but they must
              * not light the panel. Only a short Power press (or unlocking
              * Hold / USB insertion) wakes it. */
-            if (ev.type == KEY_MENU) {
+            if (ev.type == KEY_PLAYING) {
+                /* AP30 Select key: Now Playing from any screen (one action
+                 * per physical press; never over the USB chooser). */
+                if (ev.kind != INPUT_PRESS)
+                    continue;
+                if (s_screen_off)
+                    screen_wake();
+                if (ui_top_screen() != &usb_choice_screen)
+                    now_playing_bring_to_front();
+            } else if (ev.type == KEY_MENU) {
                 /* BRNOMT-105: MENU opens Quick settings instead of jumping
                  * to the root. MENU again (or BACK) closes whichever quick
                  * overlay is on top. A dark panel wakes first.
@@ -2186,9 +2541,17 @@ void ap_ui_loop(void)
                 else
                     (void)ui_push_screen(&quick_screen);
             } else {
+                const ui_screen_t *was = ui_top_screen();
+                unsigned t0 = ap_ms();
+
                 vol_nav_apply(&ev);
                 theme_ui_note_input();
                 ui_handle_event(&ev);
+                if (ap_ms() - t0 >= 60u)
+                    log_printf("slow: key %d/%d on '%s' -> '%s' %u ms",
+                               ev.type, ev.kind, was ? was->name : "",
+                               ui_top_screen() ? ui_top_screen()->name : "",
+                               ap_ms() - t0);
             }
         }
 
@@ -2200,6 +2563,13 @@ void ap_ui_loop(void)
         if (pev == POWER_EV_HOLD) {
             /* power_off(save=1) persists position, settings and the log. */
             power_off("power key", 1);
+        } else if (pev == POWER_EV_SHORT &&
+                   (unsigned)(now - s_cable_edge_ms) < 1000u) {
+            /* Plugging the cable glitches the power-key line: a "short
+             * press" right after a VBUS edge switched the screen off and
+             * buried the USB chooser under Now Playing (field log:
+             * "usb: cable in" then "power: screen off" 148 ms later). */
+            log_printf("power: short press ignored (cable edge)");
         } else if (pev == POWER_EV_SHORT) {
             s_idle_ms = now;
             if (!s_hold) {
@@ -2229,8 +2599,16 @@ void ap_ui_loop(void)
          * a change into the settings view and let the screen write it once
          * the keys have been quiet (SETTINGS_FLUSH_QUIET_MS), so a volume
          * sweep is one save instead of one per step. */
+#ifdef BOARD_AP30
+        vol_osd_tick(now);
+#endif
         if (player_get_volume() != s_volume_seen) {
             s_volume_seen = player_get_volume();
+#ifdef BOARD_AP30
+            /* Now Playing has its own volume row + bar: no overlay there. */
+            if (!s_screen_off && ui_top_screen() != &player_screen)
+                vol_osd_show(s_volume_seen, now);
+#endif
             settings_screen_volume_changed(s_volume_seen, now);
             out_mark_dirty(now);
         }
@@ -2241,6 +2619,12 @@ void ap_ui_loop(void)
         /* Standby auto-off: paused/stopped and no user input for the
          * configured minutes (0 = off). Playing keeps the timer fresh, so the
          * window starts at the pause, not at boot. */
+        /* Re-read the clock: a blocking action earlier in this pass (USB
+         * storage, index rebuild) stamps s_idle_ms/s_input_ms with ap_ms(),
+         * LATER than the `now` taken at the top, and `now - s_idle_ms` then
+         * wrapped to ~4e9 -> instant standby power-off after every USB
+         * session (field log: "usb: exit 6" then "power: standby 5"). */
+        now = ap_ms();
         {
             int mins = settings_screen_get()->auto_off_min;
 
@@ -2485,12 +2869,26 @@ void ap_ui_loop(void)
         if (s_art_dirty && !s_screen_off) {
             track_info_t ti;
 
+            unsigned t0 = ap_ms();
+
             s_art_dirty = 0;
+#ifdef BOARD_AP30
+            /* AP30: only the track's own embedded cover; none = no art. */
+            if (player_get_track(&ti) != PLAYER_OK ||
+                art_embed_load(ti.path) != 0)
+                art_embed_clear();
+#else
             if (player_get_track(&ti) == PLAYER_OK)
                 (void)art_pack_set_track(ti.path);
             else
                 art_pack_clear();
+#endif
+            if (ap_ms() - t0 >= 60u)
+                log_printf("slow: art lookup %u ms", ap_ms() - t0);
             ui_invalidate_all();      /* cover + art_* palette changed */
+#ifdef BOARD_AP30
+            player_screen_art_invalidate();
+#endif
         }
 
         /* Only the visible screen needs a UI refresh; a dark panel skips all
@@ -2502,7 +2900,15 @@ void ap_ui_loop(void)
                 s_player_ms = now;
                 player_screen_refresh();
             }
-            ui_render();
+            {
+                unsigned t0 = ap_ms();
+
+                ui_render();
+                if (ap_ms() - t0 >= 60u)
+                    log_printf("slow: render '%s' %u ms",
+                               ui_top_screen() ? ui_top_screen()->name : "",
+                               ap_ms() - t0);
+            }
         }
     }
 }

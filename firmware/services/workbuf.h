@@ -27,13 +27,16 @@
 #ifdef RECHORD_AP_METADATA_ONLY
 #define WORKBUF_BYTES 16384u
 #else
-#define WORKBUF_BYTES 80896u
+/* Core B: 152 KiB, enough for a 16384-sample stereo FLAC block (128 KiB
+ * window) + drflac + a kept seektable (<= 16 KiB). See ipc_shared.h map. */
+#define WORKBUF_BYTES 155648u
 #endif
 
 #define WORKBUF_OWNER_NONE  0u
 #define WORKBUF_OWNER_FLAC  1u
 #define WORKBUF_OWNER_MP3   2u
 #define WORKBUF_OWNER_FWUPD 3u
+#define WORKBUF_OWNER_DSD   4u
 
 /* Take the region for `owner` (the owner id, not NONE). Returns its base
  * address, or NULL when another owner holds it. Re-claiming by the current

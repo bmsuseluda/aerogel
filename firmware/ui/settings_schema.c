@@ -112,7 +112,7 @@ const setting_schema_t setting_schema[SETTING_KEY_COUNT] = {
     { "cpu",        SETTING_KIND_ENUM, offsetof(rechord_settings_t, cpu_mode),
       0, { .e = { opts_cpu, 3 } } },
     { "volume",     SETTING_KIND_INT,  offsetof(rechord_settings_t, volume_db),
-      1, { .r = { -60, 0, 1 } } },
+      1, { .r = { -91, 0, 1 } } },   /* -91 = -inf (vol_range.h) */
     { "browse",     SETTING_KIND_STR,  offsetof(rechord_settings_t, browse),
       0, { .s = { RECHORD_BROWSE_PATH_MAX } } },
     { "cursor",     SETTING_KIND_INT,  offsetof(rechord_settings_t, cursor),
@@ -188,6 +188,7 @@ void settings_view_defaults(rechord_settings_t *s)
     s->hold_vol = HOLD_VOL_SKIP;
     s->dac_filter = 0;      /* Fast-Lin = the 0x02 bring-up value */
     s->bt_level = 1;        /* Louder = the wired level ReChord always sent */
+    s->hp_gain = 0;         /* AP30: low gain (1 V full scale) */
 }
 
 static void cycle_enum(const setting_schema_t *sch, rechord_settings_t *s,
@@ -306,6 +307,7 @@ void settings_view_from_store(const settings_t *in, rechord_settings_t *out)
     /* Named identifiers and the legacy 1..5 numbers both decode here. */
     out->dac_filter = dac_filter_index_from_text(in->dac_filter);
     out->bt_level = (strcmp(in->bt_level, "standard") == 0) ? 0 : 1;
+    out->hp_gain = (strcmp(in->gain, "high") == 0) ? 1 : 0;
     /* ENUM-typed view fields decode the stored text through the schema's
      * option tables; screen_off / auto_off are the exception (the store keeps
      * them as plain integers, same unit) and validate by value instead. */
@@ -368,6 +370,7 @@ void settings_view_to_store(const rechord_settings_t *in, settings_t *out)
              dac_filter_get(in->dac_filter)->config);
     snprintf(out->bt_level, sizeof out->bt_level, "%s",
              in->bt_level ? "louder" : "standard");
+    snprintf(out->gain, sizeof out->gain, "%s", in->hp_gain ? "high" : "low");
     for (int si = 0; si < SETTING_KEY_COUNT; si++) {
         const setting_schema_t *sc = &setting_schema[si];
         const int *src = (const int *)((const char *)in + sc->offset);

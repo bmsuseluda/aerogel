@@ -16,14 +16,14 @@
 
 #include "ringbuf.h"
 
-#define USB_DAC_MAX_FRAMES 64u   /* largest packet: 196 B / 4 B (16-bit) */
+#define USB_DAC_MAX_FRAMES 100u  /* largest packet: FS 96 kHz = 97 frames */
 
 typedef struct
 {
     ringbuf_t *ring;
     uint32_t   rate;
-    uint32_t   target;      /* frames of cushion (~20 ms)              */
-    uint32_t   guard;       /* dead band around the target (~4 ms)     */
+    uint32_t   target;      /* frames of cushion (~10 ms)              */
+    uint32_t   guard;       /* dead band around the target (~2 ms)     */
     uint8_t    sample_bytes;/* source depth: 2, 3 or 4                 */
     uint8_t    started;
     uint32_t   packets;

@@ -184,6 +184,11 @@ void ipc_b_set_dac_filter(int filter)
     (void)filter;                   /* host mock has no DAC registers */
 }
 
+void ipc_b_set_gain(int high)
+{
+    (void)high;                     /* host mock has no DAC registers */
+}
+
 void ipc_b_set_bluetooth_level(int louder)
 {
     (void)louder;                   /* host mock has no DAC registers */

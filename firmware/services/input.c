@@ -29,11 +29,11 @@ typedef struct {
  * Left 241, Down 365, Select 488, Start 610, B 733, A 855, idle >= 950.
  * Bands split halfway between neighbours. */
 static const adc_band_t s_adc_bands[] = {
-    { KEY_SELECT,   0,   59 },   /* D-pad right */
+    { KEY_RIGHT,    0,   59 },   /* D-pad right */
     { KEY_UP,      60,  180 },   /* D-pad up    */
-    { KEY_BACK,   181,  302 },   /* D-pad left  */
+    { KEY_LEFT,   181,  302 },   /* D-pad left  */
     { KEY_DOWN,   303,  425 },   /* D-pad down  */
-    { KEY_MENU,   426,  548 },   /* Select      */
+    { KEY_PLAYING, 426, 548 },   /* Select: Now Playing */
     { KEY_MENU,   549,  670 },   /* Start       */
     { KEY_BACK,   671,  793 },   /* B           */
     { KEY_SELECT, 794,  901 },   /* A           */
@@ -92,6 +92,9 @@ static int s_scan_min = ADC_IDLE;    /* lowest ADC seen since idle — the
  * noisy vol+- pair; same debounce as every other key. */
 #undef INPUT_DEBOUNCE_SCANS_VOL
 #define INPUT_DEBOUNCE_SCANS_VOL INPUT_DEBOUNCE_SCANS
+#define AP30_ADC_IDLE      950   /* at or above: no key (idle measured ~1023) */
+#define AP30_ADC_SETTLE     12   /* max step between samples of a settled key */
+#define AP30_RELEASE_SCANS   6   /* 30 ms of idle at the 5 ms scan            */
 #endif
 static int s_debounce_vol = INPUT_DEBOUNCE_SCANS_VOL;
 
@@ -173,7 +176,7 @@ static int input_push_kind(int type, int adc_value, int kind, int long_press)
 {
     input_event_t *slot;
 
-    if (type < KEY_UP || type > KEY_MENU) {
+    if (type < KEY_UP || type > KEY_PLAYING) {
         return INPUT_ERR_ARG;
     }
     if (s_count >= (unsigned)INPUT_QUEUE_LEN) {
@@ -194,18 +197,36 @@ int input_push(int type, int adc_value)
     return input_push_kind(type, adc_value, INPUT_PRESS, 0);
 }
 
+/* D-pad LEFT/RIGHT reach the consumer as themselves only while raw mode is
+ * on (AP30 Now Playing, settings lists: seek / value step); otherwise RIGHT
+ * is SELECT (no repeat, like A) and LEFT does nothing: only B goes back
+ * (field request). */
+static int s_dpad_raw;
+
+void input_set_dpad_raw(int raw)
+{
+    s_dpad_raw = raw ? 1 : 0;
+}
+
 int input_poll(input_event_t *ev)
 {
     if (ev == NULL) {
         return INPUT_ERR_ARG;
     }
-    if (s_count == 0) {
-        return 0;
+    for (;;) {
+        if (s_count == 0) {
+            return 0;
+        }
+        *ev = s_queue[s_head];
+        s_head = (s_head + 1) % (unsigned)INPUT_QUEUE_LEN;
+        s_count--;
+        if (s_dpad_raw || (ev->type != KEY_LEFT && ev->type != KEY_RIGHT))
+            return 1;
+        if (ev->kind == INPUT_REPEAT || ev->type == KEY_LEFT)
+            continue;                    /* SELECT never repeats; LEFT off */
+        ev->type = KEY_SELECT;
+        return 1;
     }
-    *ev = s_queue[s_head];
-    s_head = (s_head + 1) % (unsigned)INPUT_QUEUE_LEN;
-    s_count--;
-    return 1;
 }
 
 int input_scan(int adc_value, int power)
@@ -213,6 +234,40 @@ int input_scan(int adc_value, int power)
     int key, needed;
     unsigned now = input_now();        /* one clock reading per sample */
 
+#ifdef BOARD_AP30
+    /* AP30 ladder: classify the sample itself, but only once the reading
+     * has settled (|step| <= AP30_ADC_SETTLE). A light or bouncing contact
+     * on B reads high, inside A's band, and with the pressed-bottom scheme
+     * that opened an item before B landed (field report: Library flashes
+     * while B is held). Unsettled samples change nothing. A held key never
+     * turns into another key without a release, and the release needs
+     * AP30_RELEASE_SCANS idle samples so contact bounce is absorbed. */
+    {
+        static int s_prev_adc = ADC_IDLE;
+        int settled = (adc_value - s_prev_adc <= AP30_ADC_SETTLE &&
+                       s_prev_adc - adc_value <= AP30_ADC_SETTLE);
+
+        s_prev_adc = adc_value;
+        if (power)
+            key = KEY_POWER;
+        else if (adc_value >= AP30_ADC_IDLE)
+            key = KEY_NONE;
+        else if (settled)
+            key = input_map_adc(adc_value);
+        else
+            key = KEY_NONE - 1;        /* unsettled: no key, no release */
+        if (key > KEY_NONE && key != KEY_POWER &&
+            s_scan_held != KEY_NONE && key != s_scan_held)
+            key = KEY_NONE - 1;        /* another key while held: ignore */
+        if (key == KEY_NONE - 1 || (key == KEY_NONE && adc_value < AP30_ADC_IDLE)) {
+            s_scan_last = KEY_NONE - 1;   /* restart any stability run */
+            return 0;
+        }
+        if (key != KEY_NONE)
+            s_scan_min = power ? -1 : adc_value;
+        needed = (key == KEY_NONE) ? AP30_RELEASE_SCANS : INPUT_DEBOUNCE_SCANS;
+    }
+#else
     if (power) {
         key = KEY_POWER;               /* GPIO power key wins            */
     } else if (adc_value >= ADC_IDLE) {
@@ -230,6 +285,7 @@ int input_scan(int adc_value, int power)
 
     needed = (key == KEY_UP || key == KEY_DOWN)
                  ? s_debounce_vol : INPUT_DEBOUNCE_SCANS;
+#endif
 
     if (key != s_scan_last) {          /* changed: restart stability run */
         s_scan_last = key;

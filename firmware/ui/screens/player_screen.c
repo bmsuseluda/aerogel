@@ -15,6 +15,13 @@
 #include "../theme.h"
 #include "../internal/hal.h"
 #include "../../services/library_extras.h"
+#ifdef BOARD_AP30
+#include "../../services/art_pack.h"
+#include "../../services/art_embed.h"
+#include "../../services/log.h"
+#include "vol_range.h"
+#include "drivers/font.h"   /* font_cells */
+#endif
 
 #define PLAYER_BAR_X0   (theme_layout()->pad)
 #define PLAYER_BAR_X1   (DISPLAY_W - 1 - theme_layout()->pad)
@@ -37,9 +44,10 @@ static char     s_title[PLAYER_TITLE_MAX];
 static char     s_artist[PLAYER_TITLE_MAX];
 static uint32_t s_duration_s;
 static uint32_t s_position_s;
-static int      s_volume_db;   /* -60..0 */
+static int      s_volume_db;   /* VOL_OFF_DB..0 */
 static int      s_bits;        /* source bit depth (0 = unknown) */
 static long     s_rate;        /* sample rate Hz (0 = unknown) */
+static long     s_dsd;         /* DSD source rate (0 = PCM) */
 static int      s_pl_pos;      /* playlist position (0 = no list) */
 static int      s_pl_count;    /* playlist length */
 static int      s_repeat;      /* PLAYLIST_REPEAT_* (shown on the state row) */
@@ -93,6 +101,204 @@ static void draw_bar(int y, int h, int fill_w)
     }
 }
 
+#ifdef BOARD_AP30
+/* ---- AP30 layout: text column left, square cover right ----------------- *
+ * The cover streams from ARTPACK.BIN (~25 KB of card reads), so it is drawn
+ * only when it changed: s_art_valid says the framebuffer still holds it, and
+ * every other part of the screen is repainted around it. */
+#define NP_ART_BOX 112             /* placeholder / layout size            */
+#define NP_ART_MAX 128             /* larger pack covers do not fit        */
+
+static int s_art_valid;
+/* Fixed AP30 geometry (np_art_size() is always NP_ART_BOX): the setters
+ * below invalidate these rows, not the Echo layout's PLAYER_*_Y rows. */
+#define NP_AY (THEME_TITLE_H + 6)
+#define NP_AX (DISPLAY_W - THEME_PAD - NP_ART_BOX)
+#define NP_BY (NP_AY + NP_ART_BOX + 8)
+
+void player_screen_art_invalidate(void)
+{
+    s_art_valid = 0;
+    ui_invalidate_all();
+}
+
+static int np_art_size(void)
+{
+    return NP_ART_BOX;           /* embedded covers decode to 112 */
+}
+
+/* Draw at most `maxc` characters of `s`; longer text ends in "..". */
+static void text_clip(int x, int y, const char *s, int maxc,
+                      uint16_t fg, uint16_t bg)
+{
+    char b[80];
+    int n;
+
+    if (maxc < 3)
+        return;
+    if (font_cells(s) <= maxc) {
+        display_draw_text(x, y, s, fg, bg);
+        return;
+    }
+    n = font_fit(s, maxc - 2);          /* cells, cut at a character */
+    if (n > (int)sizeof b - 3)
+        n = (int)sizeof b - 3;
+    memcpy(b, s, (size_t)n);
+    b[n] = '.';
+    b[n + 1] = '.';
+    b[n + 2] = '\0';
+    display_draw_text(x, y, b, fg, bg);
+}
+
+/* Title over up to two lines, broken at the last space that fits. */
+static void text_wrap2(int x, int y, const char *s, int maxc,
+                       uint16_t fg, uint16_t bg)
+{
+    char b[80];
+    int fit, cut = -1, i;
+
+    if (font_cells(s) <= maxc) {
+        display_draw_text(x, y, s, fg, bg);
+        return;
+    }
+    fit = font_fit(s, maxc);
+    if (fit > (int)sizeof b - 1)
+        fit = (int)sizeof b - 1;
+    for (i = fit; i > 0; i--)
+        if (s[i] == ' ') {
+            cut = i;
+            break;
+        }
+    if (cut <= 0)
+        cut = fit;                      /* no space (e.g. CJK): hard cut */
+    memcpy(b, s, (size_t)cut);
+    b[cut] = '\0';
+    display_draw_text(x, y, b, fg, bg);
+    s += cut;
+    while (*s == ' ')
+        s++;
+    text_clip(x, y + THEME_LINE_H, s, maxc, fg, bg);
+}
+
+static void player_screen_draw_ap30(void)
+{
+    char line[PLAYER_TITLE_MAX + 16];
+    char t_now[16];
+    char t_end[16];
+    int a = np_art_size();
+    int ax = DISPLAY_W - THEME_PAD - a;
+    int ay = THEME_TITLE_H + 6;
+    int maxc = (ax - 8 - THEME_PAD) / THEME_FONT_W;
+    int by = ay + a + 8;           /* progress bar, full width under the art */
+    int vol_w;
+
+    if (s_art_valid) {             /* repaint everything but the cover */
+        display_fill_rect(0, THEME_TITLE_H, ax - 1, DISPLAY_H - 1,
+                          THEME_COLOR_BG);
+        display_fill_rect(ax, THEME_TITLE_H, DISPLAY_W - 1, ay - 1,
+                          THEME_COLOR_BG);
+        display_fill_rect(ax + a, ay, DISPLAY_W - 1, ay + a - 1,
+                          THEME_COLOR_BG);
+        display_fill_rect(ax, ay + a, DISPLAY_W - 1, DISPLAY_H - 1,
+                          THEME_COLOR_BG);
+    } else {
+        display_clear(THEME_COLOR_BG);
+    }
+
+    display_fill_rect(0, 0, DISPLAY_W - 1, THEME_TITLE_H - 1,
+                      THEME_COLOR_TITLE_BG);
+    display_draw_text(THEME_PAD, THEME_TITLE_TEXT_Y + THEME_TEXT_YOFF,
+                      "Now playing", THEME_COLOR_ACCENT, THEME_COLOR_TITLE_BG);
+    display_fill_rect(0, THEME_TITLE_H - 1, DISPLAY_W - 1, THEME_TITLE_H - 1,
+                      THEME_COLOR_FG);
+
+    if (!s_art_valid) {
+        const uint16_t *px = art_embed_pixels();
+
+        if (px != 0 && a == ART_EMBED_SIDE) {
+            int r;
+
+            for (r = 0; r < ART_EMBED_SIDE; r++)   /* the track's own cover */
+                display_blit_span(ax, ay + r, ART_EMBED_SIDE,
+                                  px + r * ART_EMBED_SIDE);
+        } else {
+            /* No embedded cover: nothing (plain background). */
+            display_fill_rect(ax, ay, ax + a - 1, ay + a - 1, THEME_COLOR_BG);
+        }
+        s_art_valid = 1;
+    }
+
+    /* left column: title (2 lines), artist, state, format, position */
+    text_wrap2(THEME_PAD, ay + 2 + THEME_TEXT_YOFF, s_title, maxc,
+               THEME_COLOR_FG, THEME_COLOR_BG);
+    if (s_artist[0] != '\0')
+        text_clip(THEME_PAD, ay + 32 + THEME_TEXT_YOFF, s_artist, maxc,
+                  THEME_COLOR_DIM, THEME_COLOR_BG);
+    {
+        const char *st = s_status[0] ? s_status
+                                     : (s_playing ? "Playing" : "Paused");
+
+        text_clip(THEME_PAD, ay + 52 + THEME_TEXT_YOFF, st, maxc,
+                  (s_status[0] || s_playing) ? THEME_COLOR_WARM
+                                             : THEME_COLOR_DIM,
+                  THEME_COLOR_BG);
+    }
+    if (s_bits > 0 && s_rate > 0) {
+        long k10 = s_rate / 100;
+
+        if (s_dsd > 0)                /* DSD64/128/256 (played as PCM) */
+            snprintf(line, sizeof(line), "DSD%ld",
+                     s_dsd / (s_dsd % 44100 == 0 ? 44100 : 48000));
+        else
+            snprintf(line, sizeof(line), "%d/%ld.%ldkHz", s_bits, k10 / 10,
+                     k10 % 10);
+        text_clip(THEME_PAD, ay + 72 + THEME_TEXT_YOFF, line, maxc,
+                  THEME_COLOR_DIM, THEME_COLOR_BG);
+    }
+    if (s_pl_count > 0) {
+        snprintf(line, sizeof(line), "%d/%d", s_pl_pos, s_pl_count);
+        text_clip(THEME_PAD, ay + 88 + THEME_TEXT_YOFF, line, maxc,
+                  THEME_COLOR_DIM, THEME_COLOR_BG);
+    }
+
+    /* progress bar + elapsed (left) / total (right) under the cover */
+    draw_bar(by, PLAYER_BAR_H,
+             player_bar_width(PLAYER_BAR_W, s_position_s, s_duration_s));
+    format_time(t_now, (int)sizeof(t_now), s_position_s);
+    format_time(t_end, (int)sizeof(t_end), s_duration_s);
+    display_draw_text(THEME_PAD, by + 8 + THEME_TEXT_YOFF, t_now,
+                      THEME_COLOR_DIM, THEME_COLOR_BG);
+    display_draw_text(DISPLAY_W - THEME_PAD - THEME_TEXT_W(font_cells(t_end)),
+                      by + 8 + THEME_TEXT_YOFF, t_end,
+                      THEME_COLOR_DIM, THEME_COLOR_BG);
+
+    /* modes + volume, as before */
+    {
+        int x = THEME_PAD;
+
+        if (s_shuffle) {
+            display_draw_text(x, PLAYER_MODE_Y + THEME_TEXT_YOFF, "SHUF",
+                              THEME_COLOR_FG, THEME_COLOR_BG);
+            x += THEME_TEXT_W(4) + 8;
+        }
+        if (s_repeat == PLAYLIST_REPEAT_ONE)
+            display_draw_text(x, PLAYER_MODE_Y + THEME_TEXT_YOFF, "REP1",
+                              THEME_COLOR_FG, THEME_COLOR_BG);
+        else if (s_repeat == PLAYLIST_REPEAT_ALL)
+            display_draw_text(x, PLAYER_MODE_Y + THEME_TEXT_YOFF, "REP",
+                              THEME_COLOR_FG, THEME_COLOR_BG);
+    }
+    vol_text(line, sizeof(line), s_volume_db);
+    display_draw_text(DISPLAY_W - THEME_PAD - THEME_TEXT_W(font_cells(line)),
+                      PLAYER_MODE_Y + THEME_TEXT_YOFF,
+                      line, THEME_COLOR_FG, THEME_COLOR_BG);
+    vol_w = (s_volume_db - VOL_OFF_DB) * PLAYER_BAR_W / -VOL_OFF_DB;
+    if (vol_w < 0)
+        vol_w = 0;
+    draw_bar(PLAYER_VOL_Y, PLAYER_VOL_H, vol_w);
+}
+#endif
+
 /* ---- screen vtable ------------------------------------------------------ */
 
 static void player_screen_draw(void)
@@ -107,8 +313,15 @@ static void player_screen_draw(void)
 
         theme_ui_fill_state(&st, "Now playing");
         theme_ui_draw(&st, 0, 0);
+#ifdef BOARD_AP30
+        s_art_valid = 0;          /* the skin painted over the cover */
+#endif
         return;
     }
+#ifdef BOARD_AP30
+    player_screen_draw_ap30();
+    return;
+#endif
 
     display_clear(THEME_COLOR_BG);
 
@@ -145,7 +358,11 @@ static void player_screen_draw(void)
         char f[40];
         long k10 = s_rate / 100;      /* tenths of kHz, no float printf */
 
-        snprintf(f, sizeof(f), "%d/%ld.%ldkHz", s_bits, k10 / 10, k10 % 10);
+        if (s_dsd > 0)
+            snprintf(f, sizeof(f), "DSD%ld",
+                     s_dsd / (s_dsd % 44100 == 0 ? 44100 : 48000));
+        else
+            snprintf(f, sizeof(f), "%d/%ld.%ldkHz", s_bits, k10 / 10, k10 % 10);
         display_draw_text(THEME_PAD, PLAYER_INFO_Y + THEME_TEXT_YOFF,
                           f, THEME_COLOR_DIM, THEME_COLOR_BG);
     }
@@ -153,7 +370,7 @@ static void player_screen_draw(void)
         char pl[24];
 
         snprintf(pl, sizeof(pl), "%d/%d", s_pl_pos, s_pl_count);
-        display_draw_text(DISPLAY_W - THEME_PAD - THEME_TEXT_W((int)strlen(pl)),
+        display_draw_text(DISPLAY_W - THEME_PAD - THEME_TEXT_W(font_cells(pl)),
                           PLAYER_INFO_Y + THEME_TEXT_YOFF,
                           pl, THEME_COLOR_DIM, THEME_COLOR_BG);
     }
@@ -182,11 +399,11 @@ static void player_screen_draw(void)
     }
 
     /* volume: value on that row, slim bar at the very bottom (no label) */
-    snprintf(line, sizeof(line), "%d dB", s_volume_db);
-    display_draw_text(DISPLAY_W - THEME_PAD - THEME_TEXT_W((int)strlen(line)),
+    vol_text(line, sizeof(line), s_volume_db);
+    display_draw_text(DISPLAY_W - THEME_PAD - THEME_TEXT_W(font_cells(line)),
                       PLAYER_MODE_Y + THEME_TEXT_YOFF,
                       line, THEME_COLOR_FG, THEME_COLOR_BG);
-    vol_w = (s_volume_db + 60) * PLAYER_BAR_W / 60;
+    vol_w = (s_volume_db - VOL_OFF_DB) * PLAYER_BAR_W / -VOL_OFF_DB;
     if (vol_w < 0)
         vol_w = 0;
     draw_bar(PLAYER_VOL_Y, PLAYER_VOL_H, vol_w);
@@ -209,6 +426,26 @@ static void player_seek_step(int dir)
     player_screen_set_position((uint32_t)(player_get_position_ms() / 1000));
 }
 
+#ifdef BOARD_AP30
+static unsigned s_seek_t0;       /* hold start (scrub speed ramp)        */
+static long s_scrub_ms;          /* scrub target, sought on release      */
+static unsigned s_scrub_hold_ms;  /* after the seek: ignore a stale playhead */
+
+static void scrub_step(int dir, unsigned held_ms)
+{
+    track_info_t ti;
+    long step = held_ms < 1500u ? 2000 : held_ms < 4000u ? 5000 : 10000;
+
+    s_scrub_ms += (long)dir * step;
+    if (player_get_track(&ti) == PLAYER_OK && ti.duration_ms > 1000 &&
+        s_scrub_ms > ti.duration_ms - 1000)
+        s_scrub_ms = ti.duration_ms - 1000;
+    if (s_scrub_ms < 0)
+        s_scrub_ms = 0;
+    player_screen_set_position((uint32_t)(s_scrub_ms / 1000));
+}
+#endif
+
 /* Now Playing keys (BRNOMT-93/107):
  *   VOL+/VOL- short  -> one volume step each. The step happens on RELEASE so a
  *                       hold does not also bump the volume before the long
@@ -224,6 +461,55 @@ static void player_screen_handle_event(const input_event_t *ev)
 {
     int hold = settings_screen_get()->hold_vol;
 
+#ifdef BOARD_AP30
+    /* AP30 D-pad: LEFT/RIGHT click = previous/next track, hold = seek
+     * back/forward (+/-5 s per step while held). UP/DOWN = volume: one
+     * step per press, repeating while held. */
+    if (ev->type == KEY_LEFT || ev->type == KEY_RIGHT) {
+        int dir = (ev->type == KEY_RIGHT) ? +1 : -1;
+
+        /* Hold = scrub: the bar/time move to a target that speeds up the
+         * longer the key is held (2 s, then 5 s, then 10 s per 200 ms tick,
+         * i.e. 10x / 25x / 50x); ONE real seek lands on release. Seeking on
+         * every step made Core B re-buffer each time and the playhead read
+         * back stale, so the bar stalled and jumped. */
+        if (ev->kind == INPUT_LONG) {
+            s_seek_dir = dir;
+            s_seek_t0 = ev->now_ms;
+            s_seek_last_ms = ev->now_ms;
+            s_scrub_ms = player_get_position_ms();
+            scrub_step(dir, 0);
+        } else if (ev->kind == INPUT_REPEAT) {
+            if (s_seek_dir == dir &&
+                (unsigned)(ev->now_ms - s_seek_last_ms) >= PLAYER_SEEK_RATE_MS) {
+                s_seek_last_ms = ev->now_ms;
+                scrub_step(dir, ev->now_ms - s_seek_t0);
+            }
+        } else if (ev->kind == INPUT_RELEASE) {
+            if (s_seek_dir != 0) {
+                (void)player_seek(s_scrub_ms);
+                player_screen_set_position((uint32_t)(s_scrub_ms / 1000));
+                s_scrub_hold_ms = (unsigned)log_now_ms() | 1u;
+            }
+            s_seek_dir = 0;
+            if (!ev->long_press) {
+                if (dir > 0)
+                    (void)player_next();
+                else
+                    (void)player_prev();
+            }
+        }
+        return;
+    }
+    if (ev->type == KEY_UP || ev->type == KEY_DOWN) {
+        if (ev->kind == INPUT_PRESS || ev->kind == INPUT_REPEAT) {
+            player_set_volume(player_get_volume() +
+                              (ev->type == KEY_UP ? 1 : -1));
+            player_screen_set_volume(player_get_volume());
+        }
+        return;
+    }
+#endif
     if (ev->kind == INPUT_REPEAT) {
         if (hold == HOLD_VOL_SEEK && s_seek_dir != 0 &&
             (unsigned)(ev->now_ms - s_seek_last_ms) >= PLAYER_SEEK_RATE_MS) {
@@ -315,6 +601,9 @@ static void player_screen_on_enter(void)
     track_info_t ti;
 
     s_active = 1;
+#ifdef BOARD_AP30
+    s_art_valid = 0;               /* another screen drew over the cover */
+#endif
     s_skin_checked = 0;
     s_seek_dir = 0;
     /* Keep a real error view (unsupported file, no renderer), but a stale
@@ -343,7 +632,7 @@ static void player_screen_on_enter(void)
     player_screen_set_position((uint32_t)(player_get_position_ms() / 1000));
     player_screen_set_artist(ti.artist);
     player_screen_set_volume(player_get_volume());
-    player_screen_set_format(ti.bits, ti.sample_rate);
+    player_screen_set_format(ti.bits, ti.sample_rate, ti.dsd_rate);
     player_screen_set_playlist(ti.playlist_pos, ti.playlist_count);
     player_screen_set_modes(player_get_repeat(), player_get_shuffle());
     s_track_no = ti.track_no;
@@ -377,21 +666,29 @@ void player_screen_set_track(const char *title, uint32_t duration_s)
 void player_screen_set_artist(const char *artist)
 {
     snprintf(s_artist, sizeof(s_artist), "%s", artist ? artist : "");
+#ifdef BOARD_AP30
+    ui_invalidate(0, NP_AY, NP_AX - 1, NP_AY + 52);
+#else
     ui_invalidate(0, PLAYER_TITLE_Y, DISPLAY_W - 1,
                   PLAYER_ARTIST_Y + THEME_LINE_H);
+#endif
 }
 
 void player_screen_set_position(uint32_t position_s)
 {
     s_position_s = position_s;
+#ifdef BOARD_AP30
+    ui_invalidate(0, NP_BY, DISPLAY_W - 1, NP_BY + 8 + THEME_LINE_H);
+#else
     ui_invalidate(0, PLAYER_BAR_Y, DISPLAY_W - 1,
                   PLAYER_TIME_Y + THEME_LINE_H);
+#endif
 }
 
 void player_screen_set_volume(int volume_db)
 {
-    if (volume_db < -60)
-        volume_db = -60;
+    if (volume_db < VOL_OFF_DB)
+        volume_db = VOL_OFF_DB;
     if (volume_db > 0)
         volume_db = 0;
     s_volume_db = volume_db;
@@ -405,25 +702,38 @@ void player_screen_set_playlist(int pos, int count)
         return;
     s_pl_pos = pos;
     s_pl_count = count;
+#ifdef BOARD_AP30
+    ui_invalidate(0, NP_AY + 72, NP_AX - 1, NP_AY + 88 + THEME_LINE_H);
+#else
     ui_invalidate(0, PLAYER_INFO_Y, DISPLAY_W - 1,
                   PLAYER_INFO_Y + THEME_LINE_H);
+#endif
 }
 
-void player_screen_set_format(int bits, long sample_rate)
+void player_screen_set_format(int bits, long sample_rate, long dsd_rate)
 {
-    if (bits == s_bits && sample_rate == s_rate)
+    if (bits == s_bits && sample_rate == s_rate && dsd_rate == s_dsd)
         return;
     s_bits = bits;
     s_rate = sample_rate;
+    s_dsd = dsd_rate;
+#ifdef BOARD_AP30
+    ui_invalidate(0, NP_AY + 72, NP_AX - 1, NP_AY + 88 + THEME_LINE_H);
+#else
     ui_invalidate(0, PLAYER_INFO_Y, DISPLAY_W - 1,
                   PLAYER_INFO_Y + THEME_LINE_H);
+#endif
 }
 
 void player_screen_set_playing(bool playing)
 {
     s_playing = playing;
+#ifdef BOARD_AP30
+    ui_invalidate(0, NP_AY + 52, NP_AX - 1, NP_AY + 52 + THEME_LINE_H);
+#else
     ui_invalidate(0, PLAYER_STATE_Y, DISPLAY_W - 1,
                   PLAYER_STATE_Y + THEME_LINE_H);
+#endif
 }
 
 /* Player event hook (player_set_callback): apply the state at the transition
@@ -461,8 +771,12 @@ void player_screen_set_status(const char *msg)
         s_skin_checked = 1;
     }
     snprintf(s_status, sizeof(s_status), "%s", msg ? msg : "");
+#ifdef BOARD_AP30
+    ui_invalidate(0, NP_AY + 52, NP_AX - 1, NP_AY + 52 + THEME_LINE_H);
+#else
     ui_invalidate(0, PLAYER_STATE_Y, DISPLAY_W - 1,
                   PLAYER_STATE_Y + THEME_LINE_H);
+#endif
 }
 
 /* "nothing playing" is transient: clear it as soon as a track exists (the
@@ -524,9 +838,19 @@ void player_screen_refresh(void)
         player_screen_set_artist(ti.artist);
     }
     pos = (uint32_t)(player_get_position_ms() / 1000);
-    if (pos != s_position_s)
+    if (s_seek_dir != 0)
+        pos = s_position_s;        /* scrubbing: the bar shows the target */
+#ifdef BOARD_AP30
+    /* Just sought: Core B reports the old playhead until it re-buffers.
+     * Keep the target up to 1.5 s or until the playhead reaches it. */
+    else if (s_scrub_hold_ms != 0u &&
+             ((unsigned)log_now_ms() - s_scrub_hold_ms) < 1500u &&
+             (pos + 2u < s_position_s || pos > s_position_s + 2u))
+        pos = s_position_s;
+#endif
+    else if (pos != s_position_s)
         player_screen_set_position(pos);
-    player_screen_set_format(ti.bits, ti.sample_rate);
+    player_screen_set_format(ti.bits, ti.sample_rate, ti.dsd_rate);
     player_screen_set_playlist(ti.playlist_pos, ti.playlist_count);
     player_screen_set_modes(player_get_repeat(), player_get_shuffle());
     if ((st == PLAYER_PLAYING) != s_playing)

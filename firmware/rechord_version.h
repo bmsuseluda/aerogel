@@ -19,7 +19,16 @@
 #define RECHORD_VERSION_H
 
 /* Branded version string the device should display. */
+#ifdef BOARD_AP30
+/* Hidizs AP30 build: user-visible product name (ReChord-based). */
+#define PRODUCT_NAME            "Aerogel"
+#define PRODUCT_TAGLINE         "for the Hidizs AP30"
+#define RECHORD_VERSION_STRING  "0.1"
+#else
+#define PRODUCT_NAME            "ReChord"
+#define PRODUCT_TAGLINE         "Re-harmonize the Echo Mini"
 #define RECHORD_VERSION_STRING  "RC 3.7.0"
+#endif
 
 /* BCD fields matching the stock FIRMWARE_HEADER (Ver: MM.SS.ssss).
  * "RC 3.7.0" -> Master=3, Slave=7, Small=0. The "RC" prefix is carried by

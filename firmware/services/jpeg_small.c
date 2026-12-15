@@ -1,0 +1,545 @@
+/*
+ * jpeg_small.c — tiny baseline JPEG decoder for cover art (see jpeg_small.h).
+ *
+ * Written from ITU-T T.81 (the JPEG specification); no third-party code.
+ *
+ * Reduced IDCT: an 8x8 block's top-left n x n coefficients through an n-point
+ * inverse DCT give the block sampled at n x n points (n = 1, 2, 4), which is
+ * the image at n/8 scale. The basis is the spec's
+ *   f(x,y) = 1/4 sum C(u)C(v) F(v,u) cos((2x+1)u pi/16) cos((2y+1)v pi/16)
+ * evaluated at the centres of the n x n sub-areas, i.e. cos((2x+1)u pi/(2n)).
+ *
+ * Progressive JPEGs: only the first scan is read when it is the usual
+ * interleaved DC-only scan (Ss = Se = 0, Ah = 0). DC alone is the image at
+ * 1/8 scale (one sample per block), plenty for a cover thumbnail, and needs
+ * no coefficient buffer; the AC refinement scans are never touched.
+ */
+#include <string.h>
+
+#include "jpeg_small.h"
+
+#define MAX_SIDE 128
+
+typedef struct {
+    uint8_t vals[256];
+    int32_t maxcode[17];         /* -1 = no code of that length            */
+    uint16_t mincode[17];
+    uint16_t valptr[17];
+    uint8_t ok;
+} huff_t;
+
+typedef struct {
+    uint8_t id, h, v, tq, td, ta;
+    int pred;                    /* DC predictor                           */
+} comp_t;
+
+/* All decoder state is static: ~4.5 KiB, no heap, a small stack. */
+static struct {
+    jpg_read_fn rd;
+    void *user;
+    uint8_t in[2048];
+    int pos, len, eof;
+    uint32_t bitbuf;
+    int bitcnt;
+    int marker_hit;              /* a marker ended the entropy data        */
+    int marker;
+    uint16_t q[4][64];           /* zigzag order                           */
+    uint8_t q_ok[4];
+    huff_t dc[4], ac[4];
+    comp_t comp[3];
+    int ncomp, width, height, ri;
+    uint8_t got_sof, prog, al;
+    uint8_t cbuf[3][64];         /* one MCU at reduced scale, per component */
+    uint16_t srcx[MAX_SIDE], srcy[MAX_SIDE];
+} J;
+
+/* Zigzag index -> natural (row * 8 + col) index. */
+static const uint8_t k_natural[64] = {
+     0,  1,  8, 16,  9,  2,  3, 10, 17, 24, 32, 25, 18, 11,  4,  5,
+    12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13,  6,  7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+};
+
+/* T_n[x][u] = C(u) * cos((2x+1) u pi / (2n)) * 2^11, C(0) = 1/sqrt(2). */
+static const int16_t k_t1[1] = { 1448 };
+static const int16_t k_t2[4] = { 1448, 1448,
+                                 1448, -1448 };
+static const int16_t k_t4[16] = { 1448,  1892,  1448,   784,
+                                  1448,   784, -1448, -1892,
+                                  1448,  -784, -1448,  1892,
+                                  1448, -1892,  1448,  -784 };
+
+/* ---- byte / bit input ---------------------------------------------------- */
+
+static int rdbyte(void)
+{
+    if (J.pos >= J.len) {
+        if (J.eof)
+            return -1;
+        J.len = J.rd(J.user, J.in, (int)sizeof J.in);
+        J.pos = 0;
+        if (J.len <= 0) {
+            J.len = 0;
+            J.eof = 1;
+            return -1;
+        }
+    }
+    return J.in[J.pos++];
+}
+
+static int rd16(void)
+{
+    int a = rdbyte(), b = rdbyte();
+
+    return (a < 0 || b < 0) ? -1 : (a << 8) | b;
+}
+
+/* Next entropy-coded byte; 0 once a marker (or the end) is reached. */
+static int ent_byte(void)
+{
+    int b, c;
+
+    if (J.marker_hit)
+        return 0;
+    b = rdbyte();
+    if (b < 0) {
+        J.marker_hit = 1;
+        J.marker = -1;
+        return 0;
+    }
+    if (b != 0xFF)
+        return b;
+    do
+        c = rdbyte();
+    while (c == 0xFF);
+    if (c == 0)
+        return 0xFF;            /* stuffed byte */
+    J.marker_hit = 1;
+    J.marker = c;
+    return 0;
+}
+
+static int getbits(int n)
+{
+    while (J.bitcnt < n) {
+        J.bitbuf = (J.bitbuf << 8) | (uint32_t)ent_byte();
+        J.bitcnt += 8;
+    }
+    J.bitcnt -= n;
+    return (int)((J.bitbuf >> J.bitcnt) & ((1u << n) - 1u));
+}
+
+static int extend(int v, int s)
+{
+    return v < (1 << (s - 1)) ? v - (1 << s) + 1 : v;
+}
+
+static int huff_decode(const huff_t *h)
+{
+    int code = 0, l;
+
+    for (l = 1; l <= 16; l++) {
+        code = (code << 1) | getbits(1);
+        if (code <= h->maxcode[l])
+            return h->vals[h->valptr[l] + code - h->mincode[l]];
+    }
+    return -1;
+}
+
+/* ---- segments ------------------------------------------------------------ */
+
+static int skip(int n)
+{
+    while (n-- > 0)
+        if (rdbyte() < 0)
+            return JPG_ERR_DATA;
+    return JPG_OK;
+}
+
+static int seg_dqt(void)
+{
+    int len = rd16() - 2;
+
+    while (len > 0) {
+        int pt = rdbyte(), k, t;
+
+        if (pt < 0)
+            return JPG_ERR_DATA;
+        t = pt & 3;
+        for (k = 0; k < 64; k++) {
+            int v = (pt >> 4) ? rd16() : rdbyte();
+
+            if (v < 0)
+                return JPG_ERR_DATA;
+            J.q[t][k] = (uint16_t)v;
+        }
+        J.q_ok[t] = 1;
+        len -= 1 + ((pt >> 4) ? 128 : 64);
+    }
+    return len == 0 ? JPG_OK : JPG_ERR_DATA;
+}
+
+static int seg_dht(void)
+{
+    int len = rd16() - 2;
+
+    while (len > 0) {
+        int tc = rdbyte(), total = 0, l, k, code;
+        uint8_t counts[17];
+        huff_t *h;
+
+        if (tc < 0 || (tc & 0x0F) > 3 || (tc >> 4) > 1)
+            return JPG_ERR_DATA;
+        h = (tc >> 4) ? &J.ac[tc & 3] : &J.dc[tc & 3];
+        for (l = 1; l <= 16; l++) {
+            int c = rdbyte();
+
+            if (c < 0)
+                return JPG_ERR_DATA;
+            counts[l] = (uint8_t)c;
+            total += c;
+        }
+        if (total > 256)
+            return JPG_ERR_DATA;
+        for (k = 0; k < total; k++) {
+            int c = rdbyte();
+
+            if (c < 0)
+                return JPG_ERR_DATA;
+            h->vals[k] = (uint8_t)c;
+        }
+        code = 0;
+        k = 0;
+        for (l = 1; l <= 16; l++) {
+            h->valptr[l] = (uint16_t)k;
+            h->mincode[l] = (uint16_t)code;
+            code += counts[l];
+            k += counts[l];
+            h->maxcode[l] = counts[l] ? code - 1 : -1;
+            code <<= 1;
+        }
+        h->ok = 1;
+        len -= 17 + total;
+    }
+    return len == 0 ? JPG_OK : JPG_ERR_DATA;
+}
+
+static int seg_sof(void)
+{
+    int len = rd16(), p = rdbyte(), i;
+
+    J.height = rd16();
+    J.width = rd16();
+    J.ncomp = rdbyte();
+    if (len < 0 || p < 0 || J.height <= 0 || J.width <= 0)
+        return JPG_ERR_DATA;
+    if (p != 8 || (J.ncomp != 1 && J.ncomp != 3))
+        return JPG_ERR_UNSUPPORTED;
+    for (i = 0; i < J.ncomp; i++) {
+        int id = rdbyte(), hv = rdbyte(), tq = rdbyte();
+
+        if (id < 0 || hv < 0 || tq < 0)
+            return JPG_ERR_DATA;
+        J.comp[i].id = (uint8_t)id;
+        J.comp[i].h = (uint8_t)(hv >> 4);
+        J.comp[i].v = (uint8_t)(hv & 15);
+        J.comp[i].tq = (uint8_t)(tq & 3);
+        if (J.comp[i].h < 1 || J.comp[i].h > 2 ||
+            J.comp[i].v < 1 || J.comp[i].v > 2)
+            return JPG_ERR_UNSUPPORTED;
+    }
+    J.got_sof = 1;
+    return JPG_OK;
+}
+
+/* ---- scan ---------------------------------------------------------------- */
+
+/* One block -> n x n samples into dst (row stride `stride`). */
+static int decode_block(comp_t *c, int n, uint8_t *dst, int stride)
+{
+    int32_t f[16];               /* F[v][u] for v,u < n, row-major n x n   */
+    int32_t tmp[16];
+    const int16_t *t = n == 1 ? k_t1 : n == 2 ? k_t2 : k_t4;
+    const uint16_t *q = J.q[c->tq];
+    int s, k, x, y, u, v;
+
+    memset(f, 0, sizeof f);
+    s = huff_decode(&J.dc[c->td]);
+    if (s < 0 || s > 11)
+        return JPG_ERR_DATA;
+    if (s)
+        c->pred += extend(getbits(s), s);
+    f[0] = (c->pred << J.al) * q[0];
+    for (k = J.prog ? 64 : 1; k < 64; ) {
+        int rs = huff_decode(&J.ac[c->ta]), r, nat;
+
+        if (rs < 0)
+            return JPG_ERR_DATA;
+        r = rs >> 4;
+        s = rs & 15;
+        if (s == 0) {
+            if (r != 15)
+                break;           /* EOB */
+            k += 16;
+            continue;
+        }
+        k += r;
+        if (k > 63)
+            return JPG_ERR_DATA;
+        nat = k_natural[k];
+        v = extend(getbits(s), s);
+        if ((nat >> 3) < n && (nat & 7) < n)
+            f[(nat >> 3) * n + (nat & 7)] = v * q[k];
+        k++;
+    }
+    /* rows: tmp[v][x] = sum_u T[x][u] F[v][u] */
+    for (v = 0; v < n; v++)
+        for (x = 0; x < n; x++) {
+            int32_t acc = 0;
+
+            for (u = 0; u < n; u++)
+                acc += t[x * n + u] * f[v * n + u];
+            tmp[v * n + x] = (acc + 1024) >> 11;
+        }
+    /* columns, the 1/4 and the level shift */
+    for (y = 0; y < n; y++)
+        for (x = 0; x < n; x++) {
+            int32_t acc = 0;
+
+            for (v = 0; v < n; v++)
+                acc += t[y * n + v] * tmp[v * n + x];
+            acc = ((acc + 4096) >> 13) + 128;
+            dst[y * stride + x] = (uint8_t)(acc < 0 ? 0 : acc > 255 ? 255 : acc);
+        }
+    return JPG_OK;
+}
+
+static int restart(void)
+{
+    int i;
+
+    J.bitcnt = 0;
+    J.bitbuf = 0;
+    if (!J.marker_hit) {         /* find the RSTn marker */
+        int c;
+
+        for (;;) {
+            c = rdbyte();
+            if (c < 0)
+                return JPG_ERR_DATA;
+            if (c != 0xFF)
+                continue;
+            do
+                c = rdbyte();
+            while (c == 0xFF);
+            if (c != 0)
+                break;
+        }
+        J.marker = c;
+    }
+    if (J.marker < 0xD0 || J.marker > 0xD7)
+        return JPG_ERR_DATA;
+    J.marker_hit = 0;
+    for (i = 0; i < J.ncomp; i++)
+        J.comp[i].pred = 0;
+    return JPG_OK;
+}
+
+static uint16_t to565(int y, int cb, int cr)
+{
+    int r, g, b;
+
+    cb -= 128;
+    cr -= 128;
+    r = y + ((91881 * cr) >> 16);
+    g = y - ((22554 * cb + 46802 * cr) >> 16);
+    b = y + ((116130 * cb) >> 16);
+    r = r < 0 ? 0 : r > 255 ? 255 : r;
+    g = g < 0 ? 0 : g > 255 ? 255 : g;
+    b = b < 0 ? 0 : b > 255 ? 255 : b;
+    return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+}
+
+static int scan(uint16_t *out, int side, void (*yield)(void))
+{
+    int ns = rd16(), i, j, n, hmax = 1, vmax = 1;
+    int mcux, mcuy, mw, mh, ws, hs, s, offx, offy, mx, my, mcu = 0, dyp = 0;
+
+    ns = rdbyte();
+    if (ns != J.ncomp)
+        return JPG_ERR_UNSUPPORTED;     /* non-interleaved scans */
+    for (i = 0; i < ns; i++) {
+        int id = rdbyte(), t = rdbyte();
+
+        if (id < 0 || t < 0)
+            return JPG_ERR_DATA;
+        for (j = 0; j < J.ncomp && J.comp[j].id != id; j++)
+            ;
+        if (j == J.ncomp || j != i)
+            return JPG_ERR_UNSUPPORTED;
+        J.comp[j].td = (uint8_t)((t >> 4) & 3);
+        J.comp[j].ta = (uint8_t)(t & 3);
+        if (!J.dc[J.comp[j].td].ok || (!J.prog && !J.ac[J.comp[j].ta].ok) ||
+            !J.q_ok[J.comp[j].tq])
+            return JPG_ERR_DATA;
+        J.comp[j].pred = 0;
+    }
+    {
+        int ss = rdbyte(), se = rdbyte(), a = rdbyte();
+
+        if (a < 0)
+            return JPG_ERR_DATA;
+        if (J.prog && (ss != 0 || se != 0 || (a >> 4) != 0))
+            return JPG_ERR_UNSUPPORTED;     /* first scan is not DC-first */
+        J.al = J.prog ? (uint8_t)(a & 15) : 0;
+    }
+    if (J.ncomp == 1) {
+        J.comp[0].h = J.comp[0].v = 1;      /* single component: no MCU groups */
+    }
+    for (i = 0; i < J.ncomp; i++) {
+        if (J.comp[i].h > hmax)
+            hmax = J.comp[i].h;
+        if (J.comp[i].v > vmax)
+            vmax = J.comp[i].v;
+    }
+
+    /* Scale: the smallest of 1/8, 1/4, 1/2 that still covers `side`. */
+    s = J.width < J.height ? J.width : J.height;
+    for (n = 1; !J.prog && n < 4 && (s * n) / 8 < side; n <<= 1)
+        ;
+    ws = (J.width * n + 7) / 8;
+    hs = (J.height * n + 7) / 8;
+    s = ws < hs ? ws : hs;
+    offx = (ws - s) / 2;
+    offy = (hs - s) / 2;
+    for (i = 0; i < side; i++) {
+        J.srcx[i] = (uint16_t)(offx + i * s / side);
+        J.srcy[i] = (uint16_t)(offy + i * s / side);
+    }
+    mw = hmax * n;
+    mh = vmax * n;
+    mcux = (J.width + 8 * hmax - 1) / (8 * hmax);
+    mcuy = (J.height + 8 * vmax - 1) / (8 * vmax);
+    J.bitcnt = 0;
+    J.bitbuf = 0;
+    J.marker_hit = 0;
+
+    for (my = 0; my < mcuy; my++) {
+        int y0 = my * mh, dya = dyp, dyb, dxp = 0;
+
+        while (dya < side && J.srcy[dya] < y0)
+            dya++;
+        dyb = dya;
+        while (dyb < side && J.srcy[dyb] < y0 + mh)
+            dyb++;
+        for (mx = 0; mx < mcux; mx++, mcu++) {
+            int x0 = mx * mw, dxe, dy, dx;
+
+            if (J.ri && mcu && mcu % J.ri == 0 && restart() != JPG_OK)
+                return JPG_ERR_DATA;
+            for (i = 0; i < J.ncomp; i++) {
+                comp_t *c = &J.comp[i];
+                int stride = c->h * n, by, bx;
+
+                for (by = 0; by < c->v; by++)
+                    for (bx = 0; bx < c->h; bx++)
+                        if (decode_block(c, n, &J.cbuf[i][by * n * stride + bx * n],
+                                         stride) != JPG_OK)
+                            return JPG_ERR_DATA;
+            }
+            while (dxp < side && J.srcx[dxp] < x0)
+                dxp++;
+            dxe = dxp;
+            while (dxe < side && J.srcx[dxe] < x0 + mw)
+                dxe++;
+            for (dy = dya; dy < dyb; dy++) {
+                int ly = J.srcy[dy] - y0;
+
+                for (dx = dxp; dx < dxe; dx++) {
+                    int lx = J.srcx[dx] - x0;
+                    int yv = J.cbuf[0][ly * (J.comp[0].h * n) + lx];
+
+                    if (J.ncomp == 3) {
+                        const comp_t *b = &J.comp[1], *r = &J.comp[2];
+                        int cb = J.cbuf[1][(ly * b->v / vmax) * (b->h * n) +
+                                           lx * b->h / hmax];
+                        int cr = J.cbuf[2][(ly * r->v / vmax) * (r->h * n) +
+                                           lx * r->h / hmax];
+
+                        out[dy * side + dx] = to565(yv, cb, cr);
+                    } else {
+                        out[dy * side + dx] = to565(yv, 128, 128);
+                    }
+                }
+            }
+            dxp = dxe;
+        }
+        dyp = dyb;
+        if (yield != 0)
+            yield();
+    }
+    return JPG_OK;
+}
+
+int jpg_decode_square(jpg_read_fn rd, void *user, uint16_t *out, int side,
+                      void (*yield)(void))
+{
+    if (rd == 0 || out == 0 || side < 1 || side > MAX_SIDE)
+        return JPG_ERR_ARG;
+    memset(&J, 0, sizeof J);
+    J.rd = rd;
+    J.user = user;
+    memset(out, 0, (size_t)side * (size_t)side * sizeof *out);
+    for (;;) {
+        int c = rdbyte(), r;
+
+        if (c < 0)
+            return JPG_ERR_DATA;
+        if (c != 0xFF)
+            continue;
+        do
+            c = rdbyte();
+        while (c == 0xFF);
+        switch (c) {
+        case -1:
+            return JPG_ERR_DATA;
+        case 0xD8:                          /* SOI */
+        case 0x01:                          /* TEM */
+            continue;
+        case 0xD9:                          /* EOI before any scan */
+            return JPG_ERR_DATA;
+        case 0xC0:
+        case 0xC1:
+        case 0xC2:                          /* progressive: DC scan only */
+            J.prog = c == 0xC2;
+            r = seg_sof();
+            break;
+        case 0xC4:
+            r = seg_dht();
+            break;
+        case 0xDB:
+            r = seg_dqt();
+            break;
+        case 0xDD:
+            r = rd16() == 4 ? (J.ri = rd16(), J.ri < 0 ? JPG_ERR_DATA : JPG_OK)
+                            : JPG_ERR_DATA;
+            break;
+        case 0xDA:
+            if (!J.got_sof)
+                return JPG_ERR_DATA;
+            return scan(out, side, yield);
+        default:
+            if (c >= 0xC2 && c <= 0xCF)     /* progressive, lossless, arith. */
+                return JPG_ERR_UNSUPPORTED;
+            {
+                int len = rd16();
+
+                r = len < 2 ? JPG_ERR_DATA : skip(len - 2);
+            }
+            break;
+        }
+        if (r != JPG_OK)
+            return r;
+    }
+}

@@ -189,6 +189,15 @@ static int wait_tran(void)
     return -2;
 }
 
+#ifdef BOARD_AP30
+static int s_bus_bits;   /* data bus width that verified (8/4/1) */
+
+int emmc_bus_bits(void)
+{
+    return s_bus_bits;
+}
+#endif
+
 int emmc_init(void)
 {
     static uint32_t ext_csd[128];
@@ -254,6 +263,32 @@ int emmc_init(void)
     if (xfer_data(8, 0, ext_csd, 512, 0))   /* EXT_CSD */
         return -11;
     s_sectors = ext_csd[212 / 4];           /* SEC_COUNT */
+#ifdef BOARD_AP30
+    /* AP30: 480 MB part, SEC_COUNT 0xF0000 (maskrom rfi: 983040). */
+    if (s_sectors < 0x80000u)
+        return -12;
+    /* Bus width is not traced on the AP30: try 8, then 4, then 1 bit and
+     * keep the first one that reads EXT_CSD back with the same SEC_COUNT. */
+    {
+        static const uint32_t arg[3]   = { 0x03B70200u, 0x03B70100u, 0x03B70000u };
+        static const uint32_t ctype[3] = { 0x10000u, 0x1u, 0x0u };
+        uint32_t want = s_sectors;
+        int w;
+
+        for (w = 0; w < 3; w++) {
+            if (send_cmd(6, arg[w], F_RESP | F_CRC, 1) || wait_tran())
+                continue;
+            MMC[CTYPE] = ctype[w];
+            ext_csd[212 / 4] = 0;
+            if (xfer_data(8, 0, ext_csd, 512, 0) == 0 &&
+                ext_csd[212 / 4] == want)
+                break;
+        }
+        if (w == 3)
+            return -13;
+        s_bus_bits = (w == 0) ? 8 : (w == 1) ? 4 : 1;
+    }
+#else
     if (s_sectors < 0x100000u)
         return -12;
     if (send_cmd(6, 0x03B70200u, F_RESP | F_CRC, 1))   /* BUS_WIDTH = 8 */
@@ -261,6 +296,7 @@ int emmc_init(void)
     if (wait_tran())
         return -14;
     MMC[CTYPE] = 0x10000u;
+#endif
     clk_gate(0x6C, 0);
     return 0;
 }
@@ -303,10 +339,13 @@ static int raw_write(uint32_t lba, uint32_t count, const void *buf)
     int ret, r;
 
 #ifdef BOARD_AP30
-    /* AP30 internal flash layout is not mapped yet (stock fw1/fw2 live
-     * there; ap30/docs/HARDWARE.md). Read-only until it is. */
-    (void)lba; (void)count; (void)buf; (void)ret; (void)r;
-    return -40;
+    /* AP30: writes only inside the user FAT32 volume (MBR at maskrom LBA
+     * 0x83000, ~214 MB, ap30/docs/HARDWARE.md). fw1/fw2 and the IDB all
+     * end below 0x22000, so a floor under AP30_WRITE_MIN means the layout
+     * probe went wrong: refuse everything, including emmc_fw_write(). */
+#define AP30_WRITE_MIN 0x40000u
+    if (s_write_floor < AP30_WRITE_MIN || lba < s_write_floor)
+        return -40;
 #endif
     select_mmc(0);
     clk_gate(0x6C, 1);
@@ -331,6 +370,20 @@ static int raw_write(uint32_t lba, uint32_t count, const void *buf)
  * do a normal floor-checked write. Never returns to the interrupted code. */
 int emmc_panic_write(uint32_t lba, uint32_t count, const void *buf)
 {
+#ifdef BOARD_AP30
+    /* AP30: /.rechord lives on the SD card, so the CRASH sectors are card
+     * LBAs. Same controller recovery, then an SD write. */
+    select_mmc(1);
+    clk_gate(0x19, 1);
+    clk_gate(0x6C, 1);
+    clk_gate(0x6B, 1);
+    MMC[CTRL] = 3u;
+    (void)wait_clear(CTRL, 3u, 5000);
+    MMC[RINTSTS] = 0xFFFFFFFFu;
+    (void)update_clock();
+    (void)send_cmd(12, 0, F_RESP | F_CRC | F_STOP, 1);
+    return sd_write(lba, count, buf);
+#endif
     select_mmc(0);
     clk_gate(0x19, 1);
     clk_gate(0x6C, 1);
@@ -524,6 +577,55 @@ int sd_read(uint32_t lba, uint32_t count, void *buf)
     return block_read(s_sd_hc ? lba : lba << 9, count, buf);
 }
 
+#ifdef BOARD_AP30
+/* SD block write (CMD24/CMD25 + CMD12), then CMD13 until the card is back in
+ * TRAN. The AP30's internal storage is raw NAND behind the closed Rockchip
+ * FTL, so Aerogel keeps its files on the card. Bounds = the card. */
+int sd_write(uint32_t lba, uint32_t count, const void *buf)
+{
+    uint32_t arg, i;
+    int ret, r;
+
+    if (count == 0u)
+        return 0;
+    if (!s_sd_sectors || lba + count < lba || lba + count > s_sd_sectors)
+        return -30;
+    if (!sd_present())
+        return -33;
+    select_mmc(1);
+    clk_gate(0x6B, 1);
+    arg = s_sd_hc ? lba : lba << 9;
+    if (count == 1u) {
+        ret = xfer_data(24, arg, (uint32_t *)buf, 512, 1);
+    } else {
+        ret = xfer_data(25, arg, (uint32_t *)buf, count << 9, 1);
+        r = send_cmd(12, 0, F_RESP | F_CRC | F_STOP, 1);
+        if (!ret)
+            ret = r;
+    }
+    for (i = 0; ; i++) {                    /* programming done: TRAN, ready */
+        uint32_t st;
+
+        if (send_cmd(13, s_sd_rca << 16, F_RESP | F_CRC, 0)) {
+            if (!ret)
+                ret = -31;
+            break;
+        }
+        st = MMC[RESP0];
+        if ((st & 0x100u) && ((st >> 9) & 0xFu) == 4u)
+            break;
+        if (i == 500000u) {                 /* ~5 s */
+            if (!ret)
+                ret = -32;
+            break;
+        }
+        delay_us(10);
+    }
+    clk_gate(0x6B, 0);
+    return ret;
+}
+#endif
+
 static uint32_t s_buf[256];
 
 /* exFAT/FAT boot sector or an MBR with a first partition (reference
@@ -551,6 +653,20 @@ int emmc_layout(uint32_t *user_start)
 {
     const uint8_t *b = (const uint8_t *)s_buf;
 
+#ifdef BOARD_AP30
+    /* AP30: no IDB walk. The user volume's MBR sits on a 1 MiB boundary
+     * (backup: absolute LBA 0x85000); the search starts at AP30_WRITE_MIN so
+     * nothing in the firmware area can ever become the write floor. */
+    (void)b;
+    for (uint32_t lba = 0x40000u; lba < s_sectors; lba += 0x800u) {
+        if (is_volume_start(lba)) {
+            *user_start = s_write_floor = lba;
+            s_fw_sectors = 0;           /* firmware area: never writable */
+            return 0;
+        }
+    }
+    return -3;
+#endif
     for (uint32_t n = 0; n < 5u; n++) {
         uint32_t fw;
 

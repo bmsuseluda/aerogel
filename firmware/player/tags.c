@@ -222,8 +222,7 @@ static void rg_zero(codec_replaygain_t *rg)
  * arriving as 0xE9 broke the UTF-8 promise). Everything is normalized here, so
  * media_db never has to care which container a field came from. */
 
-/* Append codepoint `cp` as UTF-8 (1-2 bytes; above U+07FF becomes '?', since
- * the UI font is ASCII). Drops C0 controls (< 0x20) and DEL/C1 (0x7F..0x9F).
+/* Append codepoint `cp` as UTF-8 (1-3 bytes; beyond the BMP becomes '?'). Drops C0 controls (< 0x20) and DEL/C1 (0x7F..0x9F).
  * Keeps room for the terminating NUL: needs `len + k < cap`. */
 static int cp_store(char *dst, int cap, int len, unsigned int cp)
 {
@@ -237,8 +236,16 @@ static int cp_store(char *dst, int cap, int len, unsigned int cp)
             dst[len++] = (char)(0xC0u | (cp >> 6));
             dst[len++] = (char)(0x80u | (cp & 0x3Fu));
         }
+    } else if (cp < 0x10000u) {
+        /* BMP (CJK, kana, ...): the 12 px font draws these. Was '?' while
+         * the UI font was ASCII-only (field report: Chinese titles as '?'). */
+        if (len < cap - 3) {
+            dst[len++] = (char)(0xE0u | (cp >> 12));
+            dst[len++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            dst[len++] = (char)(0x80u | (cp & 0x3Fu));
+        }
     } else if (len < cap - 1) {
-        dst[len++] = '?';               /* outside the font: one placeholder */
+        dst[len++] = '?';               /* beyond the BMP: one placeholder */
     }
     return len;
 }
@@ -276,7 +283,7 @@ static int sanitize_utf8(char *dst, int cap, const unsigned char *b, long n)
         } else if ((c & 0xF8u) == 0xF0u && i + 3 < n &&
                    (b[i + 1] & 0xC0u) == 0x80u && (b[i + 2] & 0xC0u) == 0x80u &&
                    (b[i + 3] & 0xC0u) == 0x80u) {
-            len = cp_store(dst, cap, len, 0x800u);   /* > BMP: placeholder */
+            len = cp_store(dst, cap, len, 0x10000u); /* > BMP: placeholder */
             i += 4;
         } else {
             i++;                        /* lone continuation / bad lead: drop */
@@ -323,7 +330,7 @@ static int sanitize_utf16(char *dst, int cap, const unsigned char *b, long n,
                                  : (((unsigned int)b[i + 3] << 8) | b[i + 2]);
 
             if (lo >= 0xDC00u && lo <= 0xDFFFu) {
-                len = cp_store(dst, cap, len, 0x800u);   /* > BMP: placeholder */
+                len = cp_store(dst, cap, len, 0x10000u); /* > BMP: placeholder */
                 i += 2;                 /* consume the low surrogate too */
                 continue;
             }
@@ -503,6 +510,12 @@ static int id3_text(codec_io_t *io, const unsigned char *fh, long body,
 
 int tags_read_id3v2(codec_io_t *io, codec_meta_t *meta, codec_replaygain_t *rg)
 {
+    return tags_read_id3v2_at(io, 0, meta, rg);
+}
+
+int tags_read_id3v2_at(codec_io_t *io, long base, codec_meta_t *meta,
+                       codec_replaygain_t *rg)
+{
     unsigned char hdr[10];
     unsigned int tag_end, file_size;
     int ver, flags = 0;
@@ -510,10 +523,10 @@ int tags_read_id3v2(codec_io_t *io, codec_meta_t *meta, codec_replaygain_t *rg)
 
     meta_zero(meta);
     rg_zero(rg);
-    if (io == 0)
+    if (io == 0 || base < 0)
         return 0;
 
-    if (cio_seek(io, 0) != 0)
+    if (cio_seek(io, base) != base)
         return 0;
     if (cio_read(io, hdr, 10) != 10)
         return 0;
@@ -530,12 +543,12 @@ int tags_read_id3v2(codec_io_t *io, codec_meta_t *meta, codec_replaygain_t *rg)
         return 0;                       /* malformed synchsafe size */
     ver = hdr[3];
 
-    tag_end = 10 + synchsafe(&hdr[6]);
+    tag_end = (unsigned int)base + 10 + synchsafe(&hdr[6]);
     file_size = (unsigned int)cio_size(io);
     if (file_size > 0 && tag_end > file_size)
         tag_end = file_size;
 
-    for (pos = 10; pos + 10 <= (long)tag_end; ) {
+    for (pos = base + 10; pos + 10 <= (long)tag_end; ) {
         unsigned char fh[10];
         unsigned long fsize;
         long body;
@@ -699,6 +712,64 @@ static int ext_is(const char *ext, const char *want)
     return ext[i] == '\0' && want[i] == '\0';
 }
 
+/* DSD containers keep an ID3v2 tag away from offset 0: DSF at the metadata
+ * pointer in its "DSD " chunk (LE u64 at byte 20), DSDIFF in an "ID3 " chunk
+ * of the FRM8 form (chunk header = 4-byte id + BE u64 size, even-padded). */
+static int dsd_read_id3(codec_io_t *io, codec_meta_t *meta, codec_replaygain_t *rg)
+{
+    unsigned char h[28];
+    long size = cio_size(io), off, end;
+
+    if (cio_seek(io, 0) != 0 || cio_read(io, h, 28) != 28)
+        return 0;
+    if (h[0] == 'D' && h[1] == 'S' && h[2] == 'D' && h[3] == ' ') {
+        unsigned long lo = (unsigned long)h[20] | (unsigned long)h[21] << 8 |
+                           (unsigned long)h[22] << 16 | (unsigned long)h[23] << 24;
+
+        if (lo == 0 || h[24] | h[25] | h[26] | h[27] ||
+            (size > 0 && (long)lo >= size))
+            return 0;
+        return tags_read_id3v2_at(io, (long)lo, meta, rg);
+    }
+    if (h[0] == 'F' && h[1] == 'O' && h[2] == 'R' && h[3] == 'M') {
+        /* AIFF: 4-byte BE chunk sizes from offset 12, tag in "ID3 " */
+        for (off = 12; size <= 0 || off + 8 <= size; ) {
+            unsigned long n;
+
+            if (cio_seek(io, off) != off || cio_read(io, h, 8) != 8)
+                break;
+            n = (unsigned long)h[4] << 24 | (unsigned long)h[5] << 16 |
+                (unsigned long)h[6] << 8 | (unsigned long)h[7];
+            if ((h[0] | 32) == 'i' && (h[1] | 32) == 'd' && h[2] == '3' &&
+                h[3] == ' ')
+                return tags_read_id3v2_at(io, off + 8, meta, rg);
+            if (n > 0x7FFFFFFFul)
+                break;
+            off += 8 + (long)n + (long)(n & 1u);
+        }
+        return 0;
+    }
+    if (h[0] != 'F' || h[1] != 'R' || h[2] != 'M' || h[3] != '8')
+        return 0;
+    end = size > 0 ? size : 0x7FFFFFFFL;
+    for (off = 16; off + 12 <= end; ) {
+        unsigned long n;
+
+        if (cio_seek(io, off) != off || cio_read(io, h, 12) != 12)
+            break;
+        if (h[4] | h[5] | h[6] | h[7])
+            break;                      /* > 4 GiB chunk: not walkable here */
+        n = (unsigned long)h[8] << 24 | (unsigned long)h[9] << 16 |
+            (unsigned long)h[10] << 8 | (unsigned long)h[11];
+        if (h[0] == 'I' && h[1] == 'D' && h[2] == '3' && h[3] == ' ')
+            return tags_read_id3v2_at(io, off + 12, meta, rg);
+        if ((long)n < 0 || (long)n > end - off)
+            break;
+        off += 12 + (long)n + (long)(n & 1u);
+    }
+    return 0;
+}
+
 /* Walk a FLAC metadata chain and read its VORBIS_COMMENT (type 4) block.
  * Only the header region is touched: the chain ends at the first audio
  * frame. Returns TAG_HAVE_* flags. */
@@ -754,7 +825,9 @@ int tags_read_file(const char *path, codec_meta_t *meta, codec_replaygain_t *rg)
     if (dot == 0 || dot[1] == '\0')
         return 0;
 
-    if (!ext_is(dot + 1, "mp3") && !ext_is(dot + 1, "flac"))
+    if (!ext_is(dot + 1, "mp3") && !ext_is(dot + 1, "flac") &&
+        !ext_is(dot + 1, "dsf") && !ext_is(dot + 1, "dff") &&
+        !ext_is(dot + 1, "aiff") && !ext_is(dot + 1, "aif"))
         return 0;                       /* no tag reader for this container */
 
     io = cio_open(path);
@@ -762,8 +835,10 @@ int tags_read_file(const char *path, codec_meta_t *meta, codec_replaygain_t *rg)
         return 0;
     if (ext_is(dot + 1, "mp3"))
         flags = tags_read_id3v2(io, meta, rg);
-    else
+    else if (ext_is(dot + 1, "flac"))
         flags = flac_read_vorbis(io, meta, rg);
+    else
+        flags = dsd_read_id3(io, meta, rg);
     cio_close(io);
     return flags;
 }

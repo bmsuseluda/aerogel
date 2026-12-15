@@ -23,8 +23,9 @@ extract it, choose *Properties* and tick *Unblock*.
 - Plug straight into the PC, not through a hub or dock.
 
 - Redo the key combination: with USB connected and the player **on**, hold
-  **Right + Power** until the screen goes dark, then keep holding **Right**
-  for about 5 more seconds.
+  **Right + Power**. When the player switches off (about 5 s), release
+  **Power only**, and keep holding **Right** until the PC plays its
+  "device connected" sound.
 
 - In Device Manager, a new device should appear when you do this. If nothing
   appears at all, the player is not in maskrom mode yet.

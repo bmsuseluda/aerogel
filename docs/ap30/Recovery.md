@@ -14,8 +14,9 @@ about 400 KB). The stock firmware's second slot stays untouched.
 
 1. Run `Install-Aerogel.cmd`.
 2. Choose **2. Restore stock firmware (v1.7.8)**.
-3. Put the player into maskrom mode (D-pad Right + Power until dark, keep
-   holding Right about 5 s).
+3. Put the player into maskrom mode: USB plugged in and the player on, hold
+   D-pad Right + Power. When it switches off (about 5 s), release Power
+   only, and keep holding Right until the PC plays its "device connected" sound.
 4. Confirm. The installer backs up the current state, writes the stock
    sectors from your `HIFIYF18.IMG` and verifies them.
 5. Unplug, hold Power 10 to 15 s, then press Power. The stock Hidizs firmware boots.
@@ -60,8 +61,8 @@ Maskrom mode has no screen output. To leave it:
   (option 1), or restore stock (option 2). A crash screen or the
   `/.rechord/LOG` file on the SD card helps with a bug report.
 - **Nothing on USB in any mode:** try another cable and port, then redo the
-  key combination slowly. Hold Right through the moment the screen goes off,
-  and keep holding it.
+  key combination slowly. Release only Power when the screen goes off, and
+  keep holding Right until the PC's "device connected" sound.
 
 ## What the installer never does
 

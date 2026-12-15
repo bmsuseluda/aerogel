@@ -70,11 +70,14 @@ then waits for the player.
 The installer tells you this too:
 
 1. Connect the AP30 to the PC and switch it on.
-2. Hold **D-pad Right + Power** together until the screen goes dark.
-3. Let go of Power but **keep holding Right for about 5 seconds**.
+2. Hold **D-pad Right + Power** together. After about 5 seconds the player
+   switches off and the screen goes dark.
+3. Let go of **Power only**. Keep holding **Right** until the PC plays its
+   "device connected" sound, then let go.
 
 The screen stays black. That is normal. Windows now sees a USB device with
-ID `2207:262D` (Rockchip maskrom). This mode is part of the chip's ROM, so it
+ID `2207:262D` (Rockchip maskrom). If no sound plays (for example, the PC
+is muted), the installer still notices the device by itself. This mode is part of the chip's ROM, so it
 works whatever firmware is installed, including a broken one.
 
 ## Step 4: Driver (first time only)

@@ -189,9 +189,11 @@ function Show-MaskromHelp {
     Say ""
     Say "Put the AP30 in recovery (maskrom) mode:"
     Say "  1. Connect the player to this PC with a data USB cable and switch it on."
-    Say "  2. Hold D-pad RIGHT and POWER together until the screen goes dark."
-    Say "  3. Release POWER but keep holding RIGHT for about 5 more seconds."
-    Say "  The screen stays dark; that is normal. Windows sees a new USB device."
+    Say "  2. Hold D-pad RIGHT and POWER together. After about 5 seconds the player"
+    Say "     switches off (screen goes dark)."
+    Say "  3. Release POWER only. Keep holding RIGHT until the PC plays its"
+    Say "     'device connected' sound, then release RIGHT."
+    Say "  The screen stays dark; that is normal."
 }
 function Show-DriverHelp {
     Warn "The player is in maskrom mode, but Windows has no driver for it yet (one-time setup)."

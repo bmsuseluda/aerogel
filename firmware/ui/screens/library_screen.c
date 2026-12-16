@@ -39,13 +39,14 @@ static void open_most_played(void)  { open_cat(MQ_MOST_PLAYED); }
 #ifdef BOARD_AP30
 #include "../../apx/x_pl.h"
 #undef MQ_LIBRARY_ITEMS
-#define MQ_LIBRARY_ITEMS (MQ_COUNT + 4)   /* + Playlists */
+#define MQ_LIBRARY_ITEMS (MQ_COUNT + 5)   /* + Playlists, Bookmarks */
 #endif
 
 static const menu_item_t k_items[MQ_LIBRARY_ITEMS] = {
     { "All Songs",    NULL, open_all },
 #ifdef BOARD_AP30
     { "Playlists",    NULL, x_pls_open },
+    { "Bookmarks",    NULL, x_bm_open },   /* row LIB_BM, hidden when off */
 #endif
     { "Album",        NULL, open_album },
     { "Artist",       NULL, open_artist },
@@ -59,22 +60,50 @@ static const menu_item_t k_items[MQ_LIBRARY_ITEMS] = {
     { "Most played",     NULL, open_most_played },
 };
 
+#ifdef BOARD_AP30
+/* Settings > Playback > Bookmarks off drops the Bookmarks row: the rows are
+ * copied into s_items without it (lib_on_enter). */
+#define LIB_BM 2
+static menu_item_t s_items[MQ_LIBRARY_ITEMS];
+static menu_model_t k_model = { "Library", s_items, MQ_LIBRARY_ITEMS };
+#define LIB_ITEMS ((int)k_model.item_count)
+#define LIB_ITEM  s_items
+
+static void lib_rows(void)
+{
+    int i, n = 0, on = x_bm_on();
+
+    for (i = 0; i < MQ_LIBRARY_ITEMS; i++)
+        if (i != LIB_BM || on)
+            s_items[n++] = k_items[i];
+    k_model.item_count = n;
+}
+#else
 static const menu_model_t k_model = { "Library", k_items, MQ_LIBRARY_ITEMS };
+#define LIB_ITEMS MQ_LIBRARY_ITEMS
+#define LIB_ITEM  k_items
+#endif
 
 static const char *lib_label(int index, char *buf, int cap)
 {
-    if (index < 0 || index >= MQ_LIBRARY_ITEMS)
+    if (index < 0 || index >= LIB_ITEMS)
         return "";
-    snprintf(buf, (size_t)cap, "%s", k_items[index].label);
+    snprintf(buf, (size_t)cap, "%s", LIB_ITEM[index].label);
     return buf;
 }
 
-static const theme_skin_list_source_t k_source = {
+static theme_skin_list_source_t k_source = {
     MQ_LIBRARY_ITEMS, lib_label, 0
 };
 
 static void lib_on_enter(void)
 {
+#ifdef BOARD_AP30
+    lib_rows();
+    k_source.count = LIB_ITEMS;
+    if (s_view.cursor >= LIB_ITEMS)
+        menu_view_init(&s_view);
+#endif
     s_use_skin = theme_ui_load(THEME_UI_LIBRARY);
     if (s_use_skin)
         theme_ui_list(&k_source);
@@ -113,11 +142,11 @@ static void lib_handle_event(const input_event_t *ev)
         nav = theme_ui_nav(ev->type);
         if (nav == THEME_SKIN_PREV || nav == THEME_SKIN_NEXT) {
             menu_view_move(&s_view, nav == THEME_SKIN_PREV ? -1 : +1,
-                           MQ_LIBRARY_ITEMS, rows);
+                           LIB_ITEMS, rows);
             ui_invalidate_all();
         } else if (nav == THEME_SKIN_SELECT) {
-            if (s_view.cursor >= 0 && s_view.cursor < MQ_LIBRARY_ITEMS)
-                k_items[s_view.cursor].on_select();
+            if (s_view.cursor >= 0 && s_view.cursor < LIB_ITEMS)
+                LIB_ITEM[s_view.cursor].on_select();
         } else if (nav == THEME_SKIN_BACK) {
             ui_pop_screen();
         }
@@ -126,16 +155,16 @@ static void lib_handle_event(const input_event_t *ev)
 
     switch (ev->type) {
     case KEY_UP:
-        menu_view_move(&s_view, -1, MQ_LIBRARY_ITEMS, menu_page_size());
+        menu_view_move(&s_view, -1, LIB_ITEMS, menu_page_size());
         ui_invalidate_all();
         break;
     case KEY_DOWN:
-        menu_view_move(&s_view, +1, MQ_LIBRARY_ITEMS, menu_page_size());
+        menu_view_move(&s_view, +1, LIB_ITEMS, menu_page_size());
         ui_invalidate_all();
         break;
     case KEY_SELECT:
-        if (s_view.cursor >= 0 && s_view.cursor < MQ_LIBRARY_ITEMS)
-            k_items[s_view.cursor].on_select();
+        if (s_view.cursor >= 0 && s_view.cursor < LIB_ITEMS)
+            LIB_ITEM[s_view.cursor].on_select();
         break;
     case KEY_BACK:
         ui_pop_screen();

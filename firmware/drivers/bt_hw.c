@@ -62,14 +62,35 @@ void audio_output_bluetooth_route(int routed) __attribute__((weak));
 #define BT_PIN_POWER   7
 #define BT_PIN_UART_TX 16
 #define BT_PIN_UART_RX 17
-#define BT_PIN_WIRED_MUTE 0
 #define BT_PIN_WIRED_OUT  14
 #define BT_PIN_PANEL_STRAP 9
 
-static int s_powered;
+#ifdef BOARD_AP30
+/* AP30 (stock v1.7.8/1.8.3, ap30/re): the same module wiring as the Echo
+ * Mini -- reset code parks GPIO2.7/2.16/2.17 low, UART1 group A with
+ * GPIO2.16/2.17 on function 1 (0x03057132), frames built at 0x03066946. The
+ * hardware mute is GPIO2.1 (GPIO2.0 is the volume wheel; GPIO2.9 too, so the
+ * Echo panel-strap housekeeping is not applied). Pins go through
+ * ap30_gpio_out(): dac_gpio_out() is a no-op on this board. The route flags
+ * live in the flashed image (services/bt_gate.c) because the GPIO override
+ * and the jack poll read them even before aerogel.apx is loaded. */
+#define BT_PIN_WIRED_MUTE 1   /* documented only: not driven on the AP30 */
+#define bt_pin ap30_gpio_out
+extern uint8_t g_bt_routed;
+extern unsigned long g_bt_routed_ms;
+#define s_routed    g_bt_routed
+#define s_routed_ms g_bt_routed_ms
+#else
+#define BT_PIN_WIRED_MUTE 0
+#define bt_pin dac_gpio_out
 static int s_routed;
-static int s_housekeeping;
 static unsigned long s_routed_ms;
+#endif
+
+static int s_powered;
+#ifndef BOARD_AP30
+static int s_housekeeping;
+#endif
 
 static unsigned long now_ms(void)
 {
@@ -78,9 +99,9 @@ static unsigned long now_ms(void)
 
 static void pins_low(void)
 {
-    dac_gpio_out(2, BT_PIN_POWER, 0);
-    dac_gpio_out(2, BT_PIN_UART_TX, 0);
-    dac_gpio_out(2, BT_PIN_UART_RX, 0);
+    bt_pin(2, BT_PIN_POWER, 0);
+    bt_pin(2, BT_PIN_UART_TX, 0);
+    bt_pin(2, BT_PIN_UART_RX, 0);
 }
 
 static void uart_clock_on(void)
@@ -125,23 +146,17 @@ static void uart_open(void)
 
 void bt_hw_power_on(void)
 {
-#ifdef BOARD_AP30
-    return;                            /* no Echo Bluetooth module on the AP30 */
-#endif
     if (s_powered)
         return;
     pins_low();
     uart_open();
-    dac_gpio_out(2, BT_PIN_POWER, 1);
+    bt_pin(2, BT_PIN_POWER, 1);
     s_powered = 1;
     log_printf("bt: module powered");
 }
 
 void bt_hw_power_off(void)
 {
-#ifdef BOARD_AP30
-    return;
-#endif
     if (s_routed)
         bt_hw_route(0);
     pins_low();
@@ -189,6 +204,7 @@ int bt_hw_read(void)
     return (int)(UART_DATA & 0xFFu);
 }
 
+#ifndef BOARD_AP30
 /* Stock's streaming housekeeping. Applied once, on the first route; the
  * register dumps in EchoPod's hardware notes matched stock while streaming. */
 static void stock_housekeeping(void)
@@ -202,30 +218,41 @@ static void stock_housekeeping(void)
     dac_gpio_out(2, BT_PIN_PANEL_STRAP, 0);
     s_housekeeping = 1;
 }
+#endif
 
 void bt_hw_route(int to_module)
 {
-#ifdef BOARD_AP30
-    (void)to_module;
-    return;                            /* no Echo Bluetooth module on the AP30 */
-#endif
     to_module = to_module ? 1 : 0;
     if (to_module == s_routed)
         return;                        /* called every service pass */
+#ifndef BOARD_AP30
     if (to_module && !s_housekeeping)
         stock_housekeeping();
+#endif
     /* These two writes are also funnelled through the override below, but set
      * them explicitly so the route takes effect even if a caller holds a
      * cached level. */
-    s_routed = to_module;
-    dac_gpio_out(2, BT_PIN_WIRED_MUTE, to_module ? 1 : 0);
-    dac_gpio_out(2, BT_PIN_WIRED_OUT, to_module ? 0 : 1);
+    s_routed = (uint8_t)to_module;
+#ifndef BOARD_AP30
+    bt_pin(2, BT_PIN_WIRED_MUTE, to_module ? 1 : 0);
+    bt_pin(2, BT_PIN_WIRED_OUT, to_module ? 0 : 1);
+#else
+    /* AP30 (device test v59): GPIO2.14 low switches the DAC output to the
+     * module; GPIO2.1 high mutes the headphone amp meanwhile. While I2S is
+     * stopped (track change, relock) ap30_gpio_out() keeps GPIO2.14 high so
+     * the module does not hear the idle DAC as static. */
+    if (to_module)
+        ap30_bt_housekeeping();
+    bt_pin(2, BT_PIN_WIRED_OUT, to_module ? 0 : 1);
+    bt_pin(2, BT_PIN_WIRED_MUTE, to_module ? 1 : 0);
+#endif
     if (audio_output_bluetooth_route != 0)
         audio_output_bluetooth_route(to_module);
     s_routed_ms = now_ms();
     log_printf("bt: audio route %s", to_module ? "module" : "wired");
 }
 
+#ifndef BOARD_AP30   /* AP30: services/bt_gate.c (flashed image) */
 int bt_hw_routed(void)
 {
     return s_routed;
@@ -246,3 +273,4 @@ int bt_audio_pin_override(int port, int pin, int level)
         return 0;                 /* keep the module selected   */
     return level;
 }
+#endif

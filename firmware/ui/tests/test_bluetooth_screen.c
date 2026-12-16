@@ -39,7 +39,7 @@ void test_bluetooth_screen(void)
     ui_render();
     CHECK(mock_display_text_find("Bluetooth") >= 0);
     CHECK(mock_display_text_find("Off") >= 0);
-    CHECK(mock_display_text_find("Pair new device") >= 0);
+    CHECK(mock_display_text_find("Turn Bluetooth on to connect") >= 0);
     CHECK_EQ_INT(mock_bt_screen_opens(), 1);
 
     /* Row 0: the on/off switch. */
@@ -48,12 +48,17 @@ void test_bluetooth_screen(void)
     ui_render();
     CHECK(mock_display_text_find("On") >= 0);
 
-    /* With no devices, row 1 is Pair new device. */
+    /* Row 1 is the search; selecting it again stops it. */
+    ui_render();
+    CHECK(mock_display_text_find("Search for devices") >= 0);
     press(KEY_DOWN);
     press(KEY_SELECT);
     CHECK_EQ_INT(bt_link_state()->state, BT_STATE_SCANNING);
     ui_render();
-    CHECK(mock_display_text_find("Searching...") >= 0);
+    CHECK(mock_display_text_find("Searching (A: stop)") >= 0);
+    CHECK(mock_display_text_find("Car: open Bluetooth > Add device on it") >= 0);
+    press(KEY_SELECT);
+    CHECK_EQ_INT(bt_link_state()->state, BT_STATE_READY);
 
     /* Two remembered devices: select connects, hold forgets. */
     mock_display_reset();
@@ -67,9 +72,12 @@ void test_bluetooth_screen(void)
     CHECK(mock_display_text_find("Buds") >= 0);
     CHECK(mock_display_text_find("Speaker") >= 0);
 
+    press(KEY_DOWN);                 /* search */
     press(KEY_DOWN);                 /* device 0 */
     press(KEY_SELECT);
     CHECK_EQ_INT(mock_bt_last_device(), 0);
+    ui_render();
+    CHECK(mock_display_text_find("Connecting...") >= 0);
 
     {
         input_event_t e = ev(KEY_SELECT, INPUT_LONG);

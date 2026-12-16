@@ -108,6 +108,13 @@ int font12_advance(uint32_t cp)
     return glyph(cp)->adv;
 }
 
+/* U+26A1 (charging mark): built in, the font file has no symbols. */
+static const f12_ent_t k_bolt = {
+    0x26A1u, 6u, 1u,
+    { 0x0000, 0x1800, 0x3000, 0x6000, 0xC000, 0xF800,
+      0x3000, 0x6000, 0xC000, 0x8000, 0x0000, 0x0000 }
+};
+
 void font12_draw_text(const font_surface_t *dst, int x, int y,
                       const char *s, uint16_t fg, uint16_t bg)
 {
@@ -122,7 +129,7 @@ void font12_draw_text(const font_surface_t *dst, int x, int y,
 
         if (cp == 0xFFFFFFFFu)
             continue;                    /* broken sequence: nothing   */
-        g = glyph(cp);
+        g = cp == 0x26A1u ? &k_bolt : glyph(cp);
         if (g->adv == 0)
             g = glyph('?');
         if (g->adv == 0)

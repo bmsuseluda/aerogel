@@ -36,6 +36,8 @@ void dac_gpio_out(int port, int pin, int level);
 void dac_gpio_input(int port, int pin);
 #ifdef BOARD_AP30
 void ap30_gpio_out(int port, int pin, int level);
+void ap30_i2s_live(int live);   /* I2S1 running: Bluetooth module switch */
+void ap30_bt_housekeeping(void);
 #endif
 
 /* ---- clock tree + I2S1 setup (moved verbatim; names kept) --------------- */

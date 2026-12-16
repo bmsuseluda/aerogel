@@ -16,8 +16,8 @@
 
 #include <stdint.h>
 
-#define APX_BASE   0x03046000u
-#define APX_BYTES  0x00004000u          /* to 0x0304A000, the RAM ceiling */
+#define APX_BASE   0x03042400u
+#define APX_BYTES  0x00007C00u          /* to 0x0304A000, the RAM ceiling */
 #define APX_MAGIC  0x58504141u          /* "AAPX" */
 #define APX_PATH   "/Internal/.rechord/aerogel.apx"
 

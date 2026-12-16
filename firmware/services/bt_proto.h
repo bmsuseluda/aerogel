@@ -13,10 +13,18 @@
 
 #include <stdint.h>
 
+#ifdef BOARD_AP30
+/* AP30: room for a crowded scan (phones, TVs, watches) so a car or a pair of
+ * earbuds still gets a row, and for the longest frame the two-digit length
+ * allows (4 + 99): long head-unit names must not break the parser. */
+#define BT_DEV_MAX       16
+#define BT_RX_MAX        104
+#else
 #define BT_DEV_MAX       6
+#define BT_RX_MAX        48     /* max frame: 4 + 6 + 32 (scan result)      */
+#endif
 #define BT_ADDR_LEN      6
 #define BT_NAME_MAX      32
-#define BT_RX_MAX        48     /* max frame: 4 + 6 + 32 (scan result)      */
 #define BT_FRAME_MAX     10     /* max frame we send (CL06 + address)       */
 
 typedef struct {
@@ -49,8 +57,8 @@ typedef struct {
     uint8_t       play_state;      /* 0 started, 1 paused, 2 playing      */
 
     uint8_t       count;
-    uint8_t       found_mask;      /* seen in the current scan             */
-    uint8_t       saved_mask;      /* user-chosen: persisted + auto-connect */
+    uint16_t      found_mask;      /* seen in the current scan             */
+    uint16_t      saved_mask;      /* user-chosen: persisted + auto-connect */
     bt_device_t   devices[BT_DEV_MAX];
     int8_t        connected;       /* index into devices, -1 = none       */
     int8_t        target;          /* index being connected, -1 = none    */
@@ -77,6 +85,8 @@ typedef struct {
     uint8_t       resend_stream;
     uint8_t       resend_on;
     uint8_t       stream_pending;
+    uint8_t       connect_limit_s; /* this attempt's give-up time, 0 = 30 s */
+    uint8_t       rescan;          /* scan window still open after CSEN    */
 } bt_proto_t;
 
 /* One frame to send. */
@@ -95,10 +105,19 @@ void bt_proto_receive(bt_proto_t *bt, uint8_t byte, unsigned long now);
 /* Service timers/parser. Returns 1 and fills `out` when a frame must be sent. */
 int  bt_proto_poll(bt_proto_t *bt, unsigned long now, bt_frame_t *out);
 
+/* Search for devices. The module ends one inquiry after ~10 s (CSEN); the
+ * search is re-issued until BT_SCAN_LIMIT_MS so slow devices (car head units
+ * that only become visible on their pairing screen) are still found. */
 int  bt_proto_scan(bt_proto_t *bt, unsigned long now, bt_frame_t *out);
 int  bt_proto_stop_scan(bt_proto_t *bt, unsigned long now, bt_frame_t *out);
 int  bt_proto_connect(bt_proto_t *bt, int device, unsigned long now,
                       bt_frame_t *out);
+/* Same, giving up after limit_s seconds (a first pairing waits for the user
+ * to accept on the car's screen; an automatic attempt gives up sooner). */
+int  bt_proto_connect_for(bt_proto_t *bt, int device, unsigned limit_s,
+                          unsigned long now, bt_frame_t *out);
+/* Seconds left in the current scan window (0 when not scanning). */
+int  bt_proto_scan_left(const bt_proto_t *bt, unsigned long now);
 int  bt_proto_disconnect(bt_proto_t *bt, unsigned long now, bt_frame_t *out);
 int  bt_proto_set_stream(bt_proto_t *bt, int on, unsigned long now,
                          bt_frame_t *out);

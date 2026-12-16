@@ -285,13 +285,15 @@ static int walk_volume(const char *root_rel, scan_frame_t *stack)
         scan_frame_t *fr = &stack[sp - 1];
         char dev[MEDIA_PATH_MAX + 2u];
         char sub_rel[MEDIA_PATH_MAX];
-        uint32_t count = 1, total = 0;
+        uint32_t count = 1;
 
         if (dev_path(dev, sizeof dev, fr->rel) < 0) {
             sp--;                          /* cannot address it: skip */
             continue;
         }
-        if (fs_list_dir(dev, fr->index, &e, 1u, &count, &total) != FS_OK ||
+        /* no total: fs_target then resumes the folder instead of re-reading
+         * it from the start for every entry (O(n) not O(n^2)) */
+        if (fs_list_dir(dev, fr->index, &e, 1u, &count, NULL) != FS_OK ||
             count == 0) {
             sp--;                          /* directory exhausted */
             continue;

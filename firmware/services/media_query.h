@@ -37,6 +37,11 @@ enum {
 /* Menu label for a category ("All Songs", "Album", ...). */
 const char *mq_category_name(int cat);
 
+/* Extra condition for the next mq_names_init / mq_filter_init* calls: only
+ * records whose `cat` field equals `value` (an artist's albums, an album of
+ * that artist). value NULL clears it. */
+void        mq_set_and(int cat, const char *value);
+
 /* Unique, sorted values of a category over the open index. "Undefined" sorts
  * first (the user's rule) and is the only value an unusable field produces.
  * Returns 0, or FS_ERR_* (no index / scratch busy). */

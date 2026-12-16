@@ -201,7 +201,41 @@ that pressing it is the power button, so it is read in software.
 - Push: the power key, GPIO2.5 input, 1 = pressed (key scan `0x03062CCC`
   checks it before the ADC ladder).
 - On the Echo Mini, ReChord uses GPIO2.0 for Bluetooth audio routing. On the
-  AP30 it is the encoder, so that part of ReChord must not be carried over.
+  AP30 it is the encoder, so that part of ReChord must not be carried over
+  (see "Bluetooth" below for the AP30 route).
+
+## Bluetooth (static, stock v1.7.8; device-verified in Aerogel v1.2.0)
+
+The AP30 has the same kind of external module as the Echo Mini (own stack,
+SBC transmit, ASCII frames over UART1; docs/rewrite/bluetooth.md):
+
+- Reset code (`0x030631D6`) and the BT off path (`0x030667A8`, `0x0306338C`)
+  park GPIO2.7 (power), GPIO2.16 and GPIO2.17 (UART1) low, as on the Echo.
+- UART table at `0x0306E52C`: index 1 = UART1 `0x400B0000`; reset 8, gates
+  0x1D/0x89 (`0x03057274`); group A with GPIO2.16/2.17 on function 1
+  (`0x03057132`). Same as ReChord's `bt_hw.c`.
+- Frames are built at `0x03066946`: `C`, letter, `0`, digit, then sent with
+  `0x030517C0`. The stream frame uses level **0x14** (`0x03066C2A`; the Echo
+  uses 0x1E).
+- Hardware mute is **GPIO2.1** (DAC volume code `0x03062466`, high at
+  "system powerdown" `0x030688EA`), so the AP30 route is GPIO2.1 high +
+  GPIO2.14 low. The Echo panel-strap housekeeping (GPIO2.9) is not applied:
+  GPIO2.9 is wheel phase B.
+
+Verified on the device:
+
+- **GPIO2.14 low sends the DAC output to the module.** Without it the module
+  plays silence. GPIO2.1 high only mutes the headphone amp.
+- **The Echo CRU/GRF writes are required** on every route and every I2S
+  start: CRU+0x84 = 0x00920092, CRU+0xA0 = 0x00020002, CRU+0xC0 =
+  0x00680068, GRF+0xC4 = 0x00010000, GRF+0x14 = 0x00200020, GRF+0x54 =
+  0x00010001. Without them there is no audio.
+- An idle or relocking DAC while routed to the module gives loud static, so
+  GPIO2.14 is held high whenever I2S1 is stopped.
+- The module expects line level: -29 dB was inaudible. Stock firmware keeps
+  a BT volume table at `0x03062570`.
+- Pairing can take about 8 s; a reconnect request sent during it cancels
+  the pairing.
 
 ## Audio: CS43198 DAC + RT6863 amp (static, stock v1.7.8)
 

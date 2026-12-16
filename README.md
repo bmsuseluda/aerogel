@@ -46,6 +46,10 @@ Rockchip RKnanoD chip). `GPL-3.0`
   playlist, shuffle, repeat and the play queue, for the track you are on.
 - **Game Boy games.** Put `.gb` ROMs in `Games`; battery saves plus five
   checkpoints per game, all on the SD card.
+- **Bluetooth.** Send audio to headphones, speakers and car stereos (SBC),
+  with saved devices that reconnect by themselves.
+- **Bookmarks.** Save your place in audiobooks and long recordings, one
+  bookmark file per book in `Bookmarks` on the SD card.
 
 ## Format support at a glance
 
@@ -77,7 +81,8 @@ Rockchip RKnanoD chip). `GPL-3.0`
   32768-sample blocks are refused.
 - **Album art is JPEG only.** Embedded PNG covers are skipped, so put a
   `cover.jpg` in the album folder. Progressive JPEGs show at reduced detail.
-- **No Bluetooth.**
+- **Bluetooth is SBC only** (no aptX, AAC or LDAC), sending only: the player
+  cannot receive audio from a phone.
 - **USB storage runs at full speed (12 Mbit/s)**, so copying lots of music is
   faster with a card reader. USB DAC mode runs at high speed.
 - **Faint background hiss** is audible on sensitive IEMs. A fix is in

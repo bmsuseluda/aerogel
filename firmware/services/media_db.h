@@ -40,16 +40,17 @@
 #define MEDIA_DB_B      "/Internal/.rechord/INDEX.B"
 
 #define MEDIA_MAGIC     0x4D444231u   /* "MDB1" */
-#define MEDIA_VERSION   4u            /* 4: size/mtime for incremental scans */
+#define MEDIA_VERSION   5u            /* 4: size/mtime; 5: 48-byte album */
 #define MEDIA_HDR_BYTES 512u
 #define MEDIA_PATH_MAX  208
 #define MEDIA_TEXT_MAX  24
+#define MEDIA_ALBUM_MAX 48            /* long album names show in full */
 
 typedef struct media_rec {
     char     path[MEDIA_PATH_MAX];  /* "SD/Music/Album/01 Title.flac" */
     char     title[32];
     char     artist[MEDIA_TEXT_MAX];
-    char     album[MEDIA_TEXT_MAX];
+    char     album[MEDIA_ALBUM_MAX];
     char     album_artist[MEDIA_TEXT_MAX];
     char     composer[MEDIA_TEXT_MAX];
     char     genre[16];

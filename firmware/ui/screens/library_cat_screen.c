@@ -30,13 +30,25 @@ static int cat_rows(void)
 
 typedef struct {
     int  cat;
-    int  mode;                 /* 0 = names, 1 = songs */
+    int  mode;                 /* 0 = names, 1 = songs, 2 = an artist's albums */
     int  cursor;
     int  top;
     char value[24];            /* the chosen name (songs mode) */
     int  name_cursor;          /* names-list position to return to on BACK */
     int  name_top;
+    char album[48];            /* artist > album: the album ("" = all songs) */
+    int  alb_cursor;           /* albums-list position to return to on BACK */
+    int  alb_top;
 } cat_state_t;
+
+#define SONGS  (s_cat.mode == 1)
+#define ALBUMS (s_cat.mode == 2)
+
+/* Artists (and album artists) open their albums first, then the songs. */
+static int cat_has_albums(int cat)
+{
+    return cat == MQ_ARTIST || cat == MQ_ALBUM_ARTIST;
+}
 
 static cat_state_t s_cat;
 static int s_use_skin;
@@ -54,7 +66,7 @@ static const char *cat_value(int index, char *buf, int cap)
     size_t n;
     uint32_t hash;
 
-    if (!s_cat.mode || index < 0 || (unsigned)index >= cat_total())
+    if (!SONGS || index < 0 || (unsigned)index >= cat_total())
         return 0;
     if (mq_filter_get((unsigned)index, &rec) != FS_OK)
         return 0;
@@ -87,8 +99,10 @@ static const char *cat_label(int index, char *buf, int cap)
         buf[0] = '\0';
         return buf;
     }
-    if (s_cat.mode)
+    if (SONGS)
         label = mq_filter_get((unsigned)index, &rec) == FS_OK ? rec.title : "?";
+    else if (ALBUMS)
+        label = index == 0 ? "All songs" : mq_names_get((unsigned)index - 1u);
     else
         label = mq_names_get((unsigned)index);
     snprintf(buf, (size_t)cap, "%s", label != 0 ? label : "");
@@ -118,6 +132,15 @@ static int cat_is_special(int cat)
 /* (Re)build the current view. Special entries have no names step. */
 static int cat_query_init(void)
 {
+    mq_set_and(0, 0);
+    if (ALBUMS) {
+        mq_set_and(s_cat.cat, s_cat.value);
+        return mq_names_init(MQ_ALBUM);
+    }
+    if (SONGS && s_cat.album[0] != '\0') {
+        mq_set_and(s_cat.cat, s_cat.value);
+        return mq_filter_init(MQ_ALBUM, s_cat.album);
+    }
     if (!s_cat.mode)
         return mq_names_init(s_cat.cat);
     if (s_cat.cat == MQ_FAVORITES)
@@ -139,12 +162,14 @@ void library_cat_open(int cat)
     s_cat.name_cursor = 0;
     s_cat.name_top = 0;
     s_cat.value[0] = '\0';
+    s_cat.album[0] = '\0';
     (void)cat_query_init();
 }
 
 static unsigned cat_total(void)
 {
-    return s_cat.mode ? mq_filter_count() : mq_names_count();
+    return SONGS ? mq_filter_count()
+                 : ALBUMS ? mq_names_count() + 1u : mq_names_count();
 }
 
 static void cat_on_enter(void)
@@ -162,6 +187,16 @@ static void cat_on_exit(void)
     mq_done();
 }
 
+static void cat_title(char *title, size_t cap)
+{
+    if (SONGS && s_cat.album[0] != '\0')
+        snprintf(title, cap, "%s / %s", s_cat.value, s_cat.album);
+    else if (s_cat.mode && s_cat.value[0] != '\0')
+        snprintf(title, cap, "%s / %s", mq_category_name(s_cat.cat), s_cat.value);
+    else
+        snprintf(title, cap, "%s", mq_category_name(s_cat.cat));
+}
+
 static void cat_draw(void)
 {
     unsigned total = cat_total();
@@ -172,11 +207,7 @@ static void cat_draw(void)
     if (s_use_skin) {
         theme_skin_state_t st;
 
-        if (s_cat.mode && s_cat.value[0] != '\0')
-            snprintf(title, sizeof title, "%s / %s",
-                     mq_category_name(s_cat.cat), s_cat.value);
-        else
-            snprintf(title, sizeof title, "%s", mq_category_name(s_cat.cat));
+        cat_title(title, sizeof title);
         s_source.count = (int)total;
         theme_ui_list(&s_source);
         theme_ui_fill_state(&st, title);
@@ -187,17 +218,13 @@ static void cat_draw(void)
     display_clear(THEME_COLOR_BG);
     display_fill_rect(0, 0, DISPLAY_W - 1, THEME_TITLE_H - 1,
                       THEME_COLOR_TITLE_BG);
-    if (s_cat.mode && s_cat.value[0] != '\0')
-        snprintf(title, sizeof title, "%s / %s",
-                 mq_category_name(s_cat.cat), s_cat.value);
-    else
-        snprintf(title, sizeof title, "%s", mq_category_name(s_cat.cat));
+    cat_title(title, sizeof title);
     display_draw_text(THEME_PAD, THEME_TITLE_TEXT_Y + THEME_TEXT_YOFF, title,
                       THEME_COLOR_ACCENT, THEME_COLOR_TITLE_BG);
 
     if (total == 0u) {
         menu_draw_item(THEME_MENU_TOP,
-                       s_cat.mode ? "no matches" : "empty index", NULL, false);
+                       SONGS ? "no matches" : "empty index", NULL, false);
         return;
     }
     for (row = 0; row < cat_rows(); row++) {
@@ -207,9 +234,11 @@ static void cat_draw(void)
 
         if (abs_idx >= (int)total)
             break;
-        label = s_cat.mode ? (mq_filter_get((unsigned)abs_idx, &rec) == FS_OK
-                                  ? rec.title : "?")
-                           : mq_names_get((unsigned)abs_idx);
+        label = SONGS ? (mq_filter_get((unsigned)abs_idx, &rec) == FS_OK
+                             ? rec.title : "?")
+              : ALBUMS ? (abs_idx == 0 ? "All songs"
+                                       : mq_names_get((unsigned)abs_idx - 1u))
+                       : mq_names_get((unsigned)abs_idx);
         if (label == 0)
             break;
         {
@@ -231,7 +260,7 @@ int library_cat_selected(char *out, int cap)
     media_rec_t rec;
     size_t n;
 
-    if (!s_cat.mode || s_cat.cursor < 0 || (unsigned)s_cat.cursor >= cat_total() ||
+    if (!SONGS || s_cat.cursor < 0 || (unsigned)s_cat.cursor >= cat_total() ||
         mq_filter_get((unsigned)s_cat.cursor, &rec) != FS_OK)
         return -1;
     n = strlen(rec.path);
@@ -250,7 +279,7 @@ static void cat_toggle_favorite(void)
     size_t n;
     int rc;
 
-    if (!s_cat.mode || s_cat.cursor < 0 || (unsigned)s_cat.cursor >= cat_total())
+    if (!SONGS || s_cat.cursor < 0 || (unsigned)s_cat.cursor >= cat_total())
         return;
     if (mq_filter_get((unsigned)s_cat.cursor, &rec) != FS_OK)
         return;
@@ -283,7 +312,9 @@ static void cat_play(int idx)
     /* BRNOMT-90: play the whole filtered list, starting here — the player
      * shows "i/N" and auto-advances through the rest. The source is set first
      * so ReplayGain AUTO can resolve the first track as album playback. */
-    if (s_cat.cat < MQ_COUNT)
+    if (s_cat.album[0] != '\0')         /* artist > album: album playback */
+        player_set_queue_source(PLAYER_QUEUE_CAT, s_cat.album, MQ_ALBUM);
+    else if (s_cat.cat < MQ_COUNT)
         player_set_queue_source(PLAYER_QUEUE_CAT, s_cat.value, s_cat.cat);
     else
         player_set_queue_source(PLAYER_QUEUE_NONE, "", -1);
@@ -394,8 +425,22 @@ static void cat_handle_event(const input_event_t *ev)
     case KEY_SELECT:
         if (total == 0u)
             break;
-        if (s_cat.mode) {
+        if (SONGS) {
             cat_play(s_cat.cursor);
+        } else if (ALBUMS) {
+            const char *a = s_cat.cursor > 0
+                                ? mq_names_get((unsigned)s_cat.cursor - 1u) : "";
+
+            if (a == 0)
+                break;
+            snprintf(s_cat.album, sizeof s_cat.album, "%s", a);
+            s_cat.alb_cursor = s_cat.cursor;    /* BACK returns here */
+            s_cat.alb_top = s_cat.top;
+            s_cat.mode = 1;
+            s_cat.cursor = 0;
+            s_cat.top = 0;
+            (void)cat_query_init();
+            ui_invalidate_all();
         } else {
             const char *v = mq_names_get((unsigned)s_cat.cursor);
 
@@ -404,22 +449,32 @@ static void cat_handle_event(const input_event_t *ev)
             snprintf(s_cat.value, sizeof s_cat.value, "%s", v);
             s_cat.name_cursor = s_cat.cursor;   /* BACK returns here */
             s_cat.name_top = s_cat.top;
-            s_cat.mode = 1;
+            s_cat.mode = cat_has_albums(s_cat.cat) ? 2 : 1;
+            s_cat.album[0] = '\0';
             s_cat.cursor = 0;
             s_cat.top = 0;
-            (void)mq_filter_init(s_cat.cat, s_cat.value);
+            (void)cat_query_init();
             ui_invalidate_all();
         }
         break;
     case KEY_BACK:
-        if (s_cat.mode && s_cat.cat != MQ_ALL && s_cat.cat < MQ_COUNT) {
+        if (SONGS && cat_has_albums(s_cat.cat)) {
+            /* back to this artist's albums, on the one that was opened */
+            s_cat.mode = 2;
+            s_cat.album[0] = '\0';
+            s_cat.cursor = s_cat.alb_cursor;
+            s_cat.top = s_cat.alb_top;
+            (void)cat_query_init();
+            cat_ensure_visible(cat_total());
+            ui_invalidate_all();
+        } else if (s_cat.mode && s_cat.cat != MQ_ALL && s_cat.cat < MQ_COUNT) {
             /* back to the names of this category, on the entry that was
              * opened (not the top of the list) */
             s_cat.mode = 0;
             s_cat.value[0] = '\0';
             s_cat.cursor = s_cat.name_cursor;
             s_cat.top = s_cat.name_top;
-            (void)mq_names_init(s_cat.cat);
+            (void)cat_query_init();
             cat_ensure_visible(cat_total());
             ui_invalidate_all();
         } else {

@@ -221,7 +221,11 @@ static void ap_clock_init(void)
  * the RAM ring would start dropping lines. The file rotates at LOG_FILE_MAX,
  * so the same small block range is reused instead of the file growing. */
 #define LOG_FLUSH_MS      30000u   /* slow periodic persist while dirty      */
+#ifdef BOARD_AP30
+#define LOG_FLUSH_EAGER   12u      /* AP30 ring is 16 lines (RAM for apx)    */
+#else
 #define LOG_FLUSH_EAGER   32u      /* ...or immediately this many lines deep */
+#endif
 
 static int log_write_file(const char *path, const char *text, unsigned len)
 {
@@ -457,6 +461,9 @@ static const char *usbd_text(void)
 
 static void line(int row, const char *s)
 {
+    /* clear the row first: a shorter text left the old one's tail behind
+     * ("32 files..." over "scanning...", stacked file names) */
+    display_fill_rect(0, 8 + row * 14, DISPLAY_W - 1, 8 + row * 14 + 13, CARD_BG);
     display_draw_text(8, 8 + row * 14, s, CARD_FG, CARD_BG);
 }
 
@@ -633,7 +640,7 @@ static void out_eq_observer(void)
 static void out_key_now(char *key)
 {
     const bt_proto_t *bt = bt_link_state();
-    const bt_device_t *d =
+    const bt_device_t *d = bt_link_enabled() &&
         bt->state == BT_STATE_CONNECTED ? bt_proto_connected(bt) : 0;
 
     if (d != 0)
@@ -1894,12 +1901,16 @@ static void open_system(void) { ui_push_screen(&system_screen_entry); }
  * the gauge answers (Li-ion curve, 0..100 %). */
 static const char *vol_status(void)
 {
-    static char buf[24];
+    static char buf[32];
     int pct = battery_percent();
+    unsigned at = 0;
 
-    vol_text(buf, sizeof buf - 6, player_get_volume());
-    if (pct >= 0)
-        snprintf(buf + strlen(buf), sizeof buf - strlen(buf), " %d%%", pct);
+    if (s_bt_ui >= 2)                  /* connected to a Bluetooth device */
+        at = (unsigned)snprintf(buf, sizeof buf, "BT ");
+    vol_text(buf + at, sizeof buf - 9 - at, player_get_volume());
+    if (pct >= 0)                      /* bolt (U+26A1) while the cable feeds it */
+        snprintf(buf + strlen(buf), sizeof buf - strlen(buf), " %s%d%%",
+                 usb_cable() ? "\xE2\x9A\xA1" : "", pct);
     return buf;
 }
 
@@ -2543,8 +2554,11 @@ void ap_ui_loop(void)
         } else if (!cable && s_cable && ui_top_screen() == &usb_choice_screen) {
             ui_pop_screen();          /* cable pulled while choosing */
         }
-        if (cable != s_cable)
+        if (cable != s_cable) {
             s_cable_edge_ms = now;
+            if (!s_screen_off)
+                ui_invalidate_all();  /* the charging bolt by the battery */
+        }
         s_cable = cable;
 
         /* BRNOMT-75: Power + MENU chord. input_scan() prioritizes the power
@@ -2734,8 +2748,9 @@ void ap_ui_loop(void)
             int secs = settings_screen_get()->screen_off_s;
 
             const bt_proto_t *btp = bt_link_state();
-            int bt_busy = btp->state == BT_STATE_SCANNING ||
-                          btp->state == BT_STATE_CONNECTING;
+            int bt_busy = bt_link_enabled() &&
+                          (btp->state == BT_STATE_SCANNING ||
+                           btp->state == BT_STATE_CONNECTING);
 
             /* A pairing search or connect attempt runs for up to 30 s: do not
              * blank the screen under someone who is waiting for the list. */
@@ -2921,6 +2936,23 @@ void ap_ui_loop(void)
                 if (!s_screen_off)
                     ui_invalidate_all();      /* repaint the BT mark */
             }
+#ifdef BOARD_AP30
+            /* The Bluetooth screen has no tick of its own: repaint it when a
+             * device appears, a state changes or the search countdown moves. */
+            if (v != 0 && !s_screen_off &&
+                ui_top_screen() == &bluetooth_screen) {
+                static uint32_t sig;
+                uint32_t now_sig = (uint32_t)bt->state |
+                                   ((uint32_t)bt->count << 4) |
+                                   ((uint32_t)bt->found_mask << 9) |
+                                   ((uint32_t)bt_proto_scan_left(bt, now) << 25);
+
+                if (now_sig != sig) {
+                    sig = now_sig;
+                    ui_invalidate_all();
+                }
+            }
+#endif
         }
 
         /* Idle power-down (EchoPod's device rule): three seconds after the

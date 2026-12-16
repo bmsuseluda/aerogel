@@ -26,7 +26,8 @@ int font_cells(const char *s) { return (int)strlen(s); }
 void panel_io_delay_ms(uint16_t ms) { (void)ms; }
 void ui_invalidate_all(void) {}
 bool ui_push_screen(const ui_screen_t *s) { (void)s; return true; }
-bool ui_pop_screen(void) { return true; }
+static int s_pops;
+bool ui_pop_screen(void) { s_pops++; return true; }
 int ui_stack_depth(void) { return 0; }
 const ui_screen_t *ui_stack_at(int i) { (void)i; return 0; }
 int menu_page_size(void) { return 8; }
@@ -37,7 +38,15 @@ static theme_layout_t s_lay;
 const theme_layout_t *theme_layout(void) { return &s_lay; }
 static theme_t s_th;
 const theme_t *theme_get(void) { return &s_th; }
-int player_get_track(track_info_t *t) { (void)t; return -1; }
+static track_info_t s_ti;
+static int s_ti_ok = -1, s_seek = -1, s_folder_pos = -1;
+static long s_pos_ms;
+static char s_folder[160];
+int player_get_track(track_info_t *t) { if (s_ti_ok == 0) *t = s_ti; return s_ti_ok; }
+int player_get_state(void) { return 1; }
+long player_get_position_ms(void) { return s_pos_ms; }
+int player_seek(long ms) { s_seek = (int)ms; return 0; }
+int browser_play_folder(const char *d, uint32_t p) { strcpy(s_folder, d); s_folder_pos = (int)p; return 0; }
 int player_play_list(const uint16_t *i, int n, int s) { (void)i; (void)n; (void)s; return 0; }
 void player_set_queue_source(int a, const char *b, int c) { (void)a; (void)b; (void)c; }
 void player_screen_set_status(const char *m) { (void)m; }
@@ -181,9 +190,10 @@ int main(int argc, char **argv)
         CHECK(pl_new(path) == -2);
     }
 
-    /* keyboard: capital first, then lower; B deletes */
+    /* keyboard: capital first, then lower; Del deletes; B cancels */
     {
         input_event_t e = { 0 };
+        int pops;
 
         s_kb[0] = '\0';
         kb_open("t", 0);
@@ -195,16 +205,73 @@ int main(int argc, char **argv)
         e.type = KEY_SELECT;            /* 'b' */
         kb_event(&e);
         CHECK(strcmp(s_kb, "Ab") == 0);
-        e.type = KEY_BACK;
-        kb_event(&e);
-        CHECK(strcmp(s_kb, "A") == 0);
         e.type = KEY_UP;                /* to the action row: aA */
         kb_event(&e);
         e.type = KEY_RIGHT;             /* Space */
         kb_event(&e);
         e.type = KEY_SELECT;
         kb_event(&e);
-        CHECK(strcmp(s_kb, "A ") == 0);
+        CHECK(strcmp(s_kb, "Ab ") == 0);
+        e.type = KEY_RIGHT;             /* Del */
+        kb_event(&e);
+        e.type = KEY_SELECT;
+        kb_event(&e);
+        CHECK(strcmp(s_kb, "Ab") == 0);
+        pops = s_pops;
+        e.type = KEY_BACK;              /* cancel: closes, done() not run */
+        kb_event(&e);
+        CHECK(s_pops == pops + 1 && strcmp(s_kb, "Ab") == 0);
+    }
+
+    /* bookmarks: one file per book (track's folder), time line + entry */
+    {
+        const char *B = "/SD/Bookmarks/Dune.m3u8";
+
+        put("/SD/Books/Dune/01 One.mp3", "x");
+        put("/SD/Books/Dune/02 Two.mp3", "x");
+        s_ti_ok = 0;
+        strcpy(s_ti.path, "/SD/Books/Dune/02 Two.mp3");
+        s_pos_ms = 754900;
+        q_bookmark();
+        slurp(B, t, sizeof t);
+        CHECK(strcmp(t, "#EXTM3U\n#PLAYLIST:Dune\n#EXTVLCOPT:start-time=754\n"
+                        "../Books/Dune/02 Two.mp3\n") == 0);
+        strcpy(s_ti.path, "/SD/Books/Dune/01 One.mp3");
+        s_pos_ms = 30000;
+        q_bookmark();
+        strcpy(s_path, B);
+        CHECK(pl_scan(s_path, s_mark) == 2);
+        bm_play(1);
+        CHECK(strcmp(s_folder, "/SD/Books/Dune") == 0 && s_folder_pos == 0 && s_seek == 30000);
+        bm_play(0);
+        CHECK(s_folder_pos == 1 && s_seek == 754000);
+        /* removing a bookmark takes its time line along */
+        CHECK(pl_edit(B, OP_REMOVE, 0) == 0);
+        slurp(B, t, sizeof t);
+        CHECK(strstr(t, "754") == 0 && strstr(t, "Two") == 0 &&
+              strstr(t, "start-time=30\n../Books/Dune/01 One.mp3") != 0);
+        CHECK(pl_scan(s_path, s_mark) == 1);
+        s_seek = -1;
+        bm_play(0);
+        CHECK(s_folder_pos == 0 && s_seek == 30000);
+        /* a file in the card root names its own book */
+        strcpy(s_ti.path, "/SD/Lecture.mp3");
+        q_bookmark();
+        CHECK(pl_scan("/SD/Bookmarks/Lecture.m3u8", 0) == 1);
+        /* times */
+        bm_time(4000, line, sizeof line);
+        CHECK(strcmp(line, "1:06:40") == 0);
+        bm_time(59, line, sizeof line);
+        CHECK(strcmp(line, "0:59") == 0);
+        /* the setting persists in a file */
+        CHECK(x_bm_on());
+        x_bm_toggle();
+        CHECK(!x_bm_on());
+        s_bm_off = -1;
+        CHECK(!x_bm_on());
+        x_bm_toggle();
+        s_bm_off = -1;
+        CHECK(x_bm_on());
     }
 
     printf("%d checks, %d failures\n", checks, fails);

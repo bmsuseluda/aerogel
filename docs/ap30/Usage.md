@@ -19,9 +19,9 @@ A setting (`hold_vol = seek` in `/.rechord/rechord.cfg`, also in Settings) makes
 | Row | |
 |---|---|
 | Now Playing | The current track, with art, format (e.g. `24/96`, `DSD64`), position, shuffle and repeat |
-| Library | All Songs, Playlists, Albums, Artists, Genres, Years, Album Artists, Composers, Favourites, Recently / Most played |
+| Library | All Songs, Playlists, Bookmarks, Albums, Artists, Genres, Years, Album Artists, Composers, Favourites, Recently / Most played. An artist (or album artist) opens their albums first, with **All songs** at the top |
 | Files | Browse the SD card folders. Opening a track queues its folder |
-| Settings | Sound, display, playback (resume, shuffle, repeat), DAC options |
+| Settings | Bluetooth, playback (resume, bookmarks, shuffle, repeat, DAC options), interface, system |
 | Games | Game Boy games from the `Games` folder on the SD card (see below) |
 
 ## Quick settings (Start)
@@ -37,6 +37,8 @@ is the last row).
 | Remove from playlist, Move up, Move down | when a playlist's track list is open |
 | Rename playlist | when a playlist, or its track list, is selected |
 | Delete playlist | when **Library → Playlists** is open |
+| Add bookmark | while a track plays, if bookmarks are on (see below) |
+| Remove bookmark, Rename book, Delete book | in **Library → Bookmarks** |
 | Shuffle, Repeat | |
 | Queue | the tracks queued now; A jumps to one |
 
@@ -47,8 +49,8 @@ folder of the card; A opens one, and A on a track plays the playlist from
 there. **+ New playlist** opens a keyboard to name the playlist (it suggests
 `Playlist 1`, `Playlist 2`, …) and saves it as `<name>.m3u8`.
 
-On the keyboard the D-pad moves, A types the key, and B deletes a letter
-(B on an empty name cancels). The bottom row has **aA** (letter case),
+On the keyboard the D-pad moves, A types the key, and B cancels without
+saving. The bottom row has **aA** (letter case),
 **Space**, **Del** and **Done**. **Rename playlist** (Quick settings) changes
 the name shown on the player; it is stored as a `#PLAYLIST:` line inside the
 file, so the file name on the card stays the same.
@@ -62,6 +64,46 @@ file, so the file name on the card stays the same.
 - Up to 1024 tracks play from one playlist.
 - **Delete playlist** empties the file and hides it; delete the empty file
   on a computer if you want it gone.
+
+## Bookmarks
+
+Bookmarks save a place in a long recording (an audiobook, a lecture) so you
+can come back to it.
+
+- While a track plays, press **Start** and pick **Add bookmark**. The player
+  saves the track and the time ("Bookmarked at 12:34").
+- Each book gets its own file in `Bookmarks` on the SD card, named after the
+  track's folder (`Bookmarks/<folder>.m3u8`). A track in the card's top
+  folder makes a book with its own name.
+- **Library → Bookmarks** lists the books; open one to see its bookmarks and
+  their times. A plays from that point and carries on into the next chapter
+  (the rest of the folder).
+- Quick settings there: **Remove bookmark**, **Rename book**, **Delete book**.
+- The files are ordinary M3U8 playlists with a
+  `#EXTVLCOPT:start-time=<seconds>` line before each track, so VLC opens
+  them at the same places.
+- **Settings → Playback → Bookmarks** turns the feature off. That hides
+  Library → Bookmarks and Add bookmark; the files stay on the card.
+
+## Bluetooth
+
+Aerogel sends audio to Bluetooth headphones, speakers and car stereos (SBC).
+
+- **Settings → Bluetooth**: turn it on, then **Search for devices**. Pick a
+  device to pair; some ask you to accept the pairing on the device. Paired
+  devices are saved (up to 16) and listed as Saved / Nearby / Connected.
+- Hold A on a saved device to forget it.
+- While Bluetooth is on, the player reconnects to saved devices by itself,
+  trying each in turn. A car that connects on its own is saved too.
+- After 5 minutes with nothing connected the Bluetooth module switches off
+  to save power. Pressing play switches it back on, so getting into the car
+  and pressing play reconnects.
+- **Settings → Playback → Bluetooth level**: **Standard** follows the volume
+  wheel; **Louder** sends full line level for car stereos and speakers that
+  are too quiet. Start low and turn up.
+- Play / pause and next / previous on the headphones or car control the
+  player.
+- Wired output is muted while Bluetooth audio plays.
 
 ## Games (Game Boy)
 

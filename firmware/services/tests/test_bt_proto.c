@@ -10,6 +10,14 @@
 
 #include "bt_proto.h"
 
+#ifdef BOARD_AP30
+#define TEST_SCAN_LIMIT 60000
+#define TEST_LEVEL      0x14
+#else
+#define TEST_SCAN_LIMIT 30000
+#define TEST_LEVEL      0x1E
+#endif
+
 static int s_failures;
 
 #define TEST(name) printf("== %s ==\n", name)
@@ -94,14 +102,23 @@ static void test_scan(void)
     poll_text("CS10\xAA\xBB\xCC\xDD\xEE\xFF" "Buds", 40);
     CHECK_EQI(bt_proto_device_count(&bt), 1, "same device not duplicated");
 
+    /* CSEN ends one inquiry, not the search: it is re-issued after 500 ms
+     * while the window is open, and CP00 (stop) returns to ready. */
     poll_text("CSEN", 50);
-    CHECK_EQI(bt.state, BT_STATE_READY, "CSEN -> ready");
+    CHECK_EQI(bt.state, BT_STATE_SCANNING, "CSEN keeps the search open");
+    CHECK_EQI(bt_proto_poll(&bt, 300, &frame), 0, "rescan waits 500 ms");
+    CHECK_EQI(bt_proto_poll(&bt, 600, &frame), 1, "rescan sent");
+    CHECK(frame.bytes[1] == 'S', "rescan is CS00");
+    CHECK_EQI(bt_proto_stop_scan(&bt, 610, &frame), 1, "stop accepted");
+    CHECK(frame.bytes[1] == 'P', "stop is CP00");
+    CHECK_EQI(bt.state, BT_STATE_READY, "stopped -> ready");
 
     /* Scan retry after 4 s without an answer, stop after 30 s. */
     bt_proto_scan(&bt, 100, &frame);
     CHECK_EQI(bt_proto_poll(&bt, 100 + 4001, &frame), 1, "scan retried");
     CHECK(frame.bytes[1] == 'S', "CS00 retry");
-    CHECK_EQI(bt_proto_poll(&bt, 100 + 30001, &frame), 1, "scan limit");
+    CHECK_EQI(bt_proto_poll(&bt, 100 + TEST_SCAN_LIMIT + 1, &frame), 1,
+              "scan limit");
     CHECK(frame.bytes[1] == 'P', "CP00 ends the scan");
     CHECK_EQI(bt.state, BT_STATE_READY, "back to ready");
 }
@@ -152,7 +169,7 @@ static void test_connect_and_stream(void)
     CHECK(frame.bytes[1] == 0x86, "play notice C 86 first");
     CHECK_EQI(bt_proto_poll(&bt, 6150, &frame), 0, "stream waits for 100 ms");
     CHECK_EQI(bt_proto_poll(&bt, 6200, &frame), 1, "stream frame after delay");
-    CHECK(frame.bytes[1] == 'Y' && frame.bytes[3] == 0x1E, "CY0 1E");
+    CHECK(frame.bytes[1] == 'Y' && frame.bytes[3] == TEST_LEVEL, "CY0 level");
 
     bt.play_state = 2;                 /* playing */
     CHECK_EQI(bt_proto_set_stream(&bt, 0, 6300, &frame), 1, "stream off");
@@ -229,10 +246,73 @@ static void test_saved_mask(void)
     CHECK_EQI(bt_proto_is_saved(&b, 0), 1, "saved mask shifted");
 }
 
+/* Finding a car: nameless results are kept, long names parse, a crowded scan
+ * never pushes a saved device out, and a first pairing can wait longer. */
+static void test_car_scan(void)
+{
+    char buf[128];
+    int i;
+
+    TEST("bt_proto: car-friendly scan");
+
+    reset_at(0);
+    poll_text("CV1", 10);
+    bt_proto_scan(&bt, 20, &frame);
+
+    /* No name yet: kept, and named when a later result carries it. */
+    poll_text("CS06\x11\x22\x33\x44\x55\x66", 30);
+    CHECK_EQI(bt_proto_device_count(&bt), 1, "nameless device kept");
+    CHECK(bt_proto_device(&bt, 0)->name[0] == '\0', "name empty");
+    poll_text("CS09\x11\x22\x33\x44\x55\x66" "Car", 40);
+    CHECK_EQI(bt_proto_device_count(&bt), 1, "same device");
+    CHECK(strcmp(bt_proto_device(&bt, 0)->name, "Car") == 0,
+          "name filled in later");
+
+#ifdef BOARD_AP30
+    /* 46-byte payload (40-char name): one frame, name cut to 31 chars, and
+     * the scan is still running afterwards. */
+    snprintf(buf, sizeof buf, "CS46\x12\x22\x33\x44\x55\x66%s",
+             "Toyota Multimedia Head Unit 1234567890AB");
+    poll_text(buf, 50);
+    CHECK_EQI(bt_proto_device_count(&bt), 2, "long-name device found");
+    CHECK_EQI((long)strlen(bt_proto_device(&bt, 1)->name), BT_NAME_MAX - 1,
+              "long name truncated");
+    CHECK_EQI(bt.state, BT_STATE_SCANNING, "long name does not end the scan");
+
+    /* Fill the table; save device 0 first: it must survive the flood. */
+    bt_proto_mark_saved(&bt, 0);
+    for (i = 0; i < BT_DEV_MAX + 4; i++) {
+        snprintf(buf, sizeof buf, "CS09\x21%c\x33\x44\x55\x66" "P%02d",
+                 (char)(0x30 + i), i);
+        buf[5] = (char)(0x30 + i);
+        poll_text(buf, 60 + (unsigned long)i);
+    }
+    CHECK_EQI(bt_proto_device_count(&bt), BT_DEV_MAX, "table full");
+    CHECK(bt_proto_device(&bt, 0)->addr[0] == 0x11 &&
+          bt_proto_is_saved(&bt, 0), "saved device kept in a crowd");
+    CHECK(strcmp(bt_proto_device(&bt, BT_DEV_MAX - 1)->name,
+                 "P19") == 0, "newest result listed");
+#else
+    (void)buf;
+    (void)i;
+#endif
+
+    /* A user pairing waits 60 s instead of 30 s. */
+    bt_proto_stop_scan(&bt, 100, &frame);
+    CHECK_EQI(bt_proto_connect_for(&bt, 0, 60, 200, &frame), 1,
+              "connect_for accepted");
+    bt_proto_poll(&bt, 200 + 31000, &frame);
+    CHECK_EQI(bt.state, BT_STATE_CONNECTING, "still connecting at 31 s");
+    bt_proto_poll(&bt, 200 + 60001, &frame);
+    CHECK_EQI(bt.state, BT_STATE_READY, "gives up at 60 s");
+    CHECK(frame.bytes[1] == 'T', "CT00 on give-up");
+}
+
 int main(void)
 {
     test_ready();
     test_scan();
+    test_car_scan();
     test_connect_and_stream();
     test_query_periods();
     test_saved_mask();

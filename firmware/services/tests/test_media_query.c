@@ -57,6 +57,7 @@ int main(void)
     add("D1", "Blue", 0, "Zed");          /* year 0 -> the Undefined group */
     CHECK(media_db_end() == FS_OK);
 
+
     /* Album names: Undefined first, then the rest sorted. */
     CHECK(mq_names_init(MQ_ALBUM) == 0);
     CHECK(mq_names_count() == 2);
@@ -69,6 +70,23 @@ int main(void)
     CHECK(strcmp(mq_names_get(0), "Undefined") == 0);
     CHECK(strcmp(mq_names_get(1), "2012") == 0);
     CHECK(strcmp(mq_names_get(2), "2015") == 0);
+
+    /* Artist > albums: Amy has Blue and Undefined; Zed's Blue is one album. */
+    mq_set_and(MQ_ARTIST, "Amy");
+    CHECK(mq_names_init(MQ_ALBUM) == 0);
+    CHECK(mq_names_count() == 2);
+    CHECK(strcmp(mq_names_get(1), "Blue") == 0);
+    mq_set_and(MQ_ARTIST, "Zed");
+    CHECK(mq_filter_init(MQ_ALBUM, "Blue") == 0);
+    CHECK(mq_filter_count() == 1);
+    {
+        media_rec_t r;
+
+        CHECK(mq_filter_get(0, &r) == FS_OK && strcmp(r.title, "D1") == 0);
+    }
+    /* the condition applies to one call only */
+    CHECK(mq_filter_init(MQ_ALBUM, "Blue") == 0);
+    CHECK(mq_filter_count() == 2);
 
     /* Filter: the songs of 2015. */
     CHECK(mq_filter_init(MQ_YEAR, "2015") == 0);
@@ -183,6 +201,25 @@ int main(void)
         CHECK(mq_filter_get(0, &r) == FS_OK);
         CHECK(strcmp(r.title, "apple") == 0);
     }
+    mq_done();
+
+    /* An artist's albums keep long names (47 bytes) and list them once;
+     * the plain Albums list (23-byte cells) lists a long name once too. */
+    CHECK(media_db_begin(s_dbbuf, (uint32_t)sizeof s_dbbuf) == FS_OK);
+    add("L1", "A Very Long Album Name For Testing Wide Cells", 2015, "Lou");
+    add("L2", "A Very Long Album Name For Testing Wide Cells", 2015, "Lou");
+    add("M1", "Short", 2015, "Lou");
+    CHECK(media_db_end() == FS_OK);
+    mq_set_and(MQ_ARTIST, "Lou");
+    CHECK(mq_names_init(MQ_ALBUM) == 0);
+    CHECK(mq_names_count() == 2);
+    CHECK(strcmp(mq_names_get(0), "A Very Long Album Name For Testing Wide Cells") == 0);
+    mq_set_and(MQ_ARTIST, "Lou");
+    CHECK(mq_filter_init(MQ_ALBUM, "A Very Long Album Name For Testing Wide Cells") == 0);
+    CHECK(mq_filter_count() == 2);
+    CHECK(mq_names_init(MQ_ALBUM) == 0);
+    CHECK(mq_names_count() == 2);
+    CHECK(strlen(mq_names_get(0)) == 23);
     mq_done();
 
     /* No index at all -> the queries report it instead of an empty list. */

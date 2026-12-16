@@ -1,5 +1,50 @@
 # Aerogel changelog
 
+## v1.2.0, 2026-12-16
+
+Update with the installer: **1. Install or update Aerogel**, then let it
+finish **Set up the SD card**. The firmware and `aerogel.apx` must come from
+the same release, or the player shows "Needs the SD card files".
+
+### New
+
+- **Bluetooth audio** (Settings → Bluetooth). Send music to headphones,
+  speakers and car stereos (SBC):
+  - Search, pair, and keep up to 16 saved devices. Hold A on one to forget it.
+  - Saved devices reconnect by themselves, each tried in turn. A car that
+    connects on its own is saved too.
+  - After 5 minutes with nothing connected the module switches off to save
+    power. Pressing play switches it back on, so the car reconnects when you
+    press play.
+  - **Bluetooth level** (Settings → Playback): Standard follows the volume
+    wheel, Louder sends full line level for quiet car stereos and speakers.
+  - Headphone and car buttons control playback.
+- **Bookmarks** for audiobooks and long recordings:
+  - While a track plays: Start → **Add bookmark** saves the track and time.
+  - Each book gets its own file in `Bookmarks` on the SD card, named after
+    the track's folder.
+  - **Library → Bookmarks** lists the books. Opening a bookmark plays from
+    the saved time and carries on into the next chapter.
+  - Remove bookmarks, rename or delete books from Quick settings.
+  - **Settings → Playback → Bookmarks** turns the feature off.
+- **Artists open their albums first** (Artists and Album Artists), with
+  **All songs** at the top of the list.
+- **Charging icon** in the status bar while USB power is in.
+
+### Fixed
+
+- **Updating the index after USB storage is much faster.** Each folder was
+  re-read from the start for every file in it, so a folder with hundreds or
+  thousands of files (a Game Boy ROM collection, say) took minutes and
+  looked stuck.
+- The index screen no longer leaves old text behind ("32 files..." over
+  "scanning...", stacked file names).
+- On the keyboard, **B now cancels** without saving (naming or renaming a
+  playlist or book). Use **Del** on the bottom row to delete a letter.
+- A quick press of another key while one is held (Down, then A) is no longer
+  dropped.
+- In the small font, `#`, `+` and `-` no longer touch the next character.
+
 ## v1.1.0, 2026-12-15
 
 - **Supports AP30 stock firmware v1.8.3.** The installer now accepts

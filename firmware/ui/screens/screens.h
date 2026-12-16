@@ -123,6 +123,9 @@ const browser_state_t *browser_screen_state(void);
  * numbers stay below the tag. */
 #define BROWSER_FOLDER_TAG 0x8000u
 int browser_folder_resolve(uint16_t idx, char *path, int cap);
+/* Play the audio files of `dir` in listing order from listing position
+ * `target` (bookmarks use it too). PLAYER_OK or < 0. */
+int browser_play_folder(const char *dir, uint32_t target);
 
 /* ======================================================================
  * player_screen — now-playing skeleton

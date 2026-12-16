@@ -157,7 +157,7 @@ void theme_ui_fill_state(theme_skin_state_t *st, const char *heading)
         /* 0 off, 1 on (starting/ready/scanning/connecting), 2 connected. */
         st->bt = !bt_link_enabled() ? 0
                  : (bt->state == BT_STATE_CONNECTED ? 2 : 1);
-        st->bt_stream = bt->streaming ? 1 : 0;
+        st->bt_stream = (st->bt != 0 && bt->streaming) ? 1 : 0;
     }
     st->state = st->playing ? "Playing" : (st->paused ? "Paused" : "Stopped");
     st->title = "";

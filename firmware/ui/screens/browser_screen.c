@@ -357,7 +357,7 @@ int browser_folder_resolve(uint16_t idx, char *path, int cap)
 /* Play the audio files of `dir` in listing order, starting with the entry at
  * listing position `target`. PLAYER_OK, or < 0 (the caller then plays the
  * file alone). */
-static int browser_play_folder(const char *dir, uint32_t target)
+int browser_play_folder(const char *dir, uint32_t target)
 {
     uint16_t *list;
     fs_dirent_t *page;

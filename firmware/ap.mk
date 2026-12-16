@@ -111,7 +111,7 @@ AP_UI_SRCS := \
   firmware/ui/screens/quick_screen.c \
   firmware/ui/screens/eq_screen.c \
   firmware/ui/screens/controls_screen.c \
-  $(if $(filter ap30,$(BOARD)),,firmware/ui/screens/bluetooth_screen.c) \
+  firmware/ui/screens/bluetooth_screen.c \
   firmware/ui/screens/theme_ui.c \
   $(if $(filter ap30,$(BOARD)),firmware/ui/screens/home_ap30.c firmware/ui/screens/vol_osd_ap30.c)
 
@@ -157,13 +157,14 @@ AP_SERVICE_SRCS := \
   firmware/services/output_mem.c \
   firmware/services/crash_record.c \
   firmware/services/eq_profile.c \
-  $(if $(filter ap30,$(BOARD)),firmware/services/bt_none.c,firmware/services/bt_proto.c) \
+  firmware/services/bt_proto.c \
+  $(if $(filter ap30,$(BOARD)),firmware/services/bt_gate.c) \
   firmware/services/file_io.c \
   firmware/services/jack_sense.c \
   firmware/services/usb_dac_sink.c \
   firmware/services/library_extras.c \
-  $(if $(filter ap30,$(BOARD)),,firmware/services/bt_store.c) \
-  $(if $(filter ap30,$(BOARD)),,firmware/services/bt_link.c) \
+  firmware/services/bt_store.c \
+  firmware/services/bt_link.c \
   firmware/services/power_save.c \
   firmware/services/log.c \
   firmware/services/input.c \

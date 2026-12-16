@@ -33,7 +33,7 @@ static void test_glyph_data(void)
     g = font_glyph('A');
     CHECK(g[0] == 0x20);   /* ..#..... */
     CHECK(g[3] == 0x88);   /* #...#... */
-    CHECK(g[4] == 0xFE);   /* #######. */
+    CHECK(g[4] == 0xF8);   /* #####... */
     CHECK(g[7] == 0x00);   /* gap row  */
 
     /* '!' from our own design: */

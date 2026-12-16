@@ -1,6 +1,10 @@
 /*
- * x_pl.c -- playlists and the context items of Quick settings (see x_pl.h).
- * Runs from aerogel.apx.
+ * x_pl.c -- playlists, bookmarks and the context items of Quick settings
+ * (see x_pl.h). Runs from aerogel.apx.
+ *
+ * Bookmarks reuse the playlist screens and files: one M3U per book in
+ * /SD/Bookmarks, each entry preceded by VLC's "#EXTVLCOPT:start-time=<s>"
+ * (so a PC player opens it at the same place).
  *
  * Files are read a line at a time through a 256-byte window (there is no RAM
  * for a whole playlist); edits other than "add" stream the file through
@@ -31,6 +35,36 @@
 #define PL_MARK   16                    /* an offset kept every 16 entries */
 #define PL_MARKS  (PLAYLIST_MAX / PL_MARK)
 #define PL_PATH   208
+#define BM_DIR    "/SD/Bookmarks"
+#define BM_OFF    "/Internal/.rechord/bm.off"  /* non-empty = feature off */
+#define BM_OPT    "#EXTVLCOPT:start-time="
+
+static unsigned char s_bm;              /* the list screens show bookmarks */
+static unsigned char s_pick;            /* 1: choosing where to add */
+#define LBM       (s_bm && !s_pick)     /* the book list (picking = playlists) */
+#define LIST_DIR  (LBM ? BM_DIR : PL_DIR)
+#define FIRST     (LBM ? 0 : 1)         /* playlists: row 0 = "+ New playlist" */
+
+/* "#EXTVLCOPT:start-time=754" -> 754; -1 for any other line. */
+static long bm_secs(const char *s)
+{
+    long v = 0;
+
+    if (strncmp(s, BM_OPT, sizeof BM_OPT - 1) != 0)
+        return -1;
+    for (s += sizeof BM_OPT - 1; *s >= '0' && *s <= '9'; s++)
+        v = v * 10 + (*s - '0');
+    return v;
+}
+
+/* 754 -> "12:34", 4000 -> "1:06:40". */
+static void bm_time(long s, char *out, int cap)
+{
+    if (s >= 3600)
+        snprintf(out, (size_t)cap, "%ld:%02ld:%02ld", s / 3600, s / 60 % 60, s % 60);
+    else
+        snprintf(out, (size_t)cap, "%ld:%02ld", s / 60, s % 60);
+}
 
 /* ---- small helpers -------------------------------------------------------- */
 
@@ -223,18 +257,18 @@ static int pl_scan(const char *path, uint32_t *marks)
     rd_t r;
     char line[PL_LINE];
     int n = 0;
-    long at;
+    long at = 0;                        /* start of this entry's lines */
 
     if (rd_open(&r, path, 0) != 0)
         return -1;
     for (;;) {
-        at = r.off;
         if (rd_line(&r, line, sizeof line) < 0)
             break;
         if (!entry_of(line))
             continue;
         if (marks && n % PL_MARK == 0 && n / PL_MARK < PL_MARKS)
             marks[n / PL_MARK] = (uint32_t)at;
+        at = r.off;                     /* comment lines after belong to the next */
         if (++n >= PLAYLIST_MAX)
             break;
     }
@@ -390,8 +424,14 @@ static int pl_edit(const char *path, int op, int a)
     }
     while (rc == 0 && rd_line(&r, line, sizeof line) >= 0) {
         if (!entry_of(line)) {
-            if (strncmp(line, "#EXTINF", 7) == 0)
-                strcpy(pend, line);
+            if (strncmp(line, "#EXTINF", 7) == 0 || bm_secs(line) >= 0) {
+                size_t pn = strlen(pend);   /* both may precede one entry */
+
+                if (pn == 0)
+                    strcpy(pend, line);
+                else if (pn + strlen(line) + 2 <= sizeof pend)
+                    snprintf(pend + pn, sizeof pend - pn, "\n%s", line);
+            }
             else if (op != OP_NAME || !is_head(line))
                 rc = out_put(ob, &on, line);
             continue;
@@ -663,12 +703,9 @@ static void kb_event(const input_event_t *ev)
             }
         }
         break;
-    case KEY_BACK:                      /* B: delete; on an empty name, cancel */
-        if (s_kn > 0)
-            s_kb[--s_kn] = '\0';
-        else
-            ui_pop_screen();
-        break;
+    case KEY_BACK:                      /* B: cancel, nothing saved (Del deletes) */
+        ui_pop_screen();
+        return;
     default:
         return;
     }
@@ -695,7 +732,6 @@ static uint16_t s_pos[PL_LISTS];        /* listing position in PL_DIR */
 static char s_nm[PL_LISTS][32];
 static int s_npl;
 static menu_view_t s_lv;
-static unsigned char s_pick;            /* 1: choosing where to add */
 static char s_target[PL_PATH];          /* the track being added */
 static fs_dirent_t s_ent;
 
@@ -705,14 +741,14 @@ static void pls_scan(void)
 
     s_npl = 0;
     do {
-        if (fs_list_dir(PL_DIR, pos, &s_ent, 1, &got, &total) != 0 || got == 0)
+        if (fs_list_dir(LIST_DIR, pos, &s_ent, 1, &got, &total) != 0 || got == 0)
             break;
         if (!s_ent.is_dir && s_ent.size > 0 && x_pl_is_playlist(s_ent.name) &&
             s_npl < PL_LISTS) {
             char path[PL_PATH];
 
             s_pos[s_npl] = (uint16_t)pos;
-            snprintf(path, sizeof path, PL_DIR "/%s", s_ent.name);
+            snprintf(path, sizeof path, "%s/%s", LIST_DIR, s_ent.name);
             pl_name(path, s_nm[s_npl], sizeof s_nm[0]);
             s_npl++;
         }
@@ -725,15 +761,17 @@ static int pls_path(int i, char *out)
     uint32_t got = 0, total = 0;
 
     if (i < 0 || i >= s_npl ||
-        fs_list_dir(PL_DIR, s_pos[i], &s_ent, 1, &got, &total) != 0 || got != 1)
+        fs_list_dir(LIST_DIR, s_pos[i], &s_ent, 1, &got, &total) != 0 || got != 1)
         return -1;
-    if (strlen(PL_DIR) + strlen(s_ent.name) + 2 > PL_PATH)
+    if (strlen(LIST_DIR) + strlen(s_ent.name) + 2 > PL_PATH)
         return -1;
-    snprintf(out, PL_PATH, PL_DIR "/%s", s_ent.name);
+    snprintf(out, PL_PATH, "%s/%s", LIST_DIR, s_ent.name);
     return 0;
 }
 
 static void open_tracks(const char *path);
+static void bm_play(int i);
+static void q_bookmark(void);
 
 /* Keyboard Done on "+ New playlist": make it, then add or open. */
 static void new_done(void)
@@ -749,6 +787,7 @@ static void new_done(void)
     if (s_pick) {
         if (pl_add(path, s_target) == 0) {
             toast("Added");
+            s_pick = 0;
             ui_pop_screen();            /* back under Quick settings */
             ui_pop_screen();
         } else {
@@ -762,7 +801,7 @@ static void new_done(void)
 static void pls_enter(void)
 {
     pls_scan();
-    if (s_lv.cursor > s_npl)
+    if (s_lv.cursor >= s_npl + FIRST)
         menu_view_init(&s_lv);
 }
 
@@ -770,14 +809,24 @@ static void pls_draw(void)
 {
     int page = menu_page_size(), row;
 
-    title_bar(s_pick ? "Add to playlist" : "Playlists", 0);
+    title_bar(s_pick ? "Add to playlist" : s_bm ? "Bookmarks" : "Playlists", 0);
+    if (LBM && s_npl == 0) {
+        display_draw_text(THEME_PAD, THEME_MENU_TOP + 8, "No bookmarks yet.",
+                          THEME_COLOR_FG, THEME_COLOR_BG);
+        display_draw_text(THEME_PAD, THEME_MENU_TOP + 30, "While a book plays:",
+                          THEME_COLOR_DIM, THEME_COLOR_BG);
+        display_draw_text(THEME_PAD, THEME_MENU_TOP + 48, "MENU > Add bookmark",
+                          THEME_COLOR_DIM, THEME_COLOR_BG);
+        return;
+    }
     for (row = 0; row < page; row++) {
         int i = s_lv.top + row;
 
-        if (i > s_npl)
+        if (i >= s_npl + FIRST)
             break;
         menu_draw_item(THEME_MENU_TOP + row * THEME_ITEM_H,
-                       i == 0 ? "+ New playlist" : s_nm[i - 1], 0, i == s_lv.cursor);
+                       i < FIRST ? "+ New playlist" : s_nm[i - FIRST], 0,
+                       i == s_lv.cursor);
     }
 }
 
@@ -791,22 +840,24 @@ static void pls_event(const input_event_t *ev)
     switch (ev->type) {
     case KEY_UP:
     case KEY_DOWN:
-        menu_view_move(&s_lv, ev->type == KEY_UP ? -1 : 1, s_npl + 1, menu_page_size());
+        menu_view_move(&s_lv, ev->type == KEY_UP ? -1 : 1, s_npl + FIRST,
+                       menu_page_size());
         ui_invalidate_all();
         break;
     case KEY_SELECT:
     case KEY_RIGHT:
-        if (i == 0) {
+        if (i < FIRST) {
             pl_default();
             kb_open("Name the playlist", new_done);
             break;
         }
-        if (pls_path(i - 1, path) != 0) {
+        if (pls_path(i - FIRST, path) != 0) {
             break;
         }
         if (s_pick) {
             if (pl_add(path, s_target) == 0) {
                 toast("Added");
+                s_pick = 0;
                 ui_pop_screen();        /* back under Quick settings */
                 ui_pop_screen();
             } else {
@@ -818,6 +869,7 @@ static void pls_event(const input_event_t *ev)
         break;
     case KEY_BACK:
     case KEY_LEFT:
+        s_pick = 0;
         ui_pop_screen();
         break;
     default:
@@ -860,16 +912,20 @@ static void plt_enter(void)
 
 static void plt_draw(void)
 {
-    char count[16], line[PL_LINE], name[48];
+    char count[16], line[PL_LINE], name[48], tm[12];
     int page = menu_page_size(), row;
     rd_t r;
     int k;
+    long secs = -1;
 
     snprintf(count, sizeof count, "%d", s_n);
     title_bar(s_title, count);
     if (s_n == 0) {
-        display_draw_text(THEME_PAD, THEME_MENU_TOP + 8, "Empty playlist.",
+        display_draw_text(THEME_PAD, THEME_MENU_TOP + 8,
+                          s_bm ? "No bookmarks." : "Empty playlist.",
                           THEME_COLOR_FG, THEME_COLOR_BG);
+        if (s_bm)
+            return;
         display_draw_text(THEME_PAD, THEME_MENU_TOP + 30, "Add tracks: MENU >",
                           THEME_COLOR_DIM, THEME_COLOR_BG);
         display_draw_text(THEME_PAD, THEME_MENU_TOP + 48, "Add to playlist",
@@ -885,17 +941,23 @@ static void plt_draw(void)
         const char *e = entry_of(line);
         char dev[PL_PATH];
 
-        if (!e)
+        if (!e) {
+            if (bm_secs(line) >= 0)
+                secs = bm_secs(line);
             continue;
+        }
         if (k >= s_tv.top) {
             if (to_dev(s_path, e, dev, sizeof dev) == 0)
                 base_noext(dev, name, sizeof name);
             else
                 base_noext(e, name, sizeof name);
-            menu_draw_item(THEME_MENU_TOP + row * THEME_ITEM_H, name, 0,
-                           k == s_tv.cursor);
+            if (s_bm && secs >= 0)
+                bm_time(secs, tm, sizeof tm);
+            menu_draw_item(THEME_MENU_TOP + row * THEME_ITEM_H, name,
+                           s_bm && secs >= 0 ? tm : 0, k == s_tv.cursor);
             row++;
         }
+        secs = -1;
         k++;
     }
     fs_close(r.f);
@@ -913,7 +975,9 @@ static void plt_event(const input_event_t *ev)
         break;
     case KEY_SELECT:
     case KEY_RIGHT:
-        if (s_n > 0)
+        if (s_n > 0 && s_bm)
+            bm_play(s_tv.cursor);
+        else if (s_n > 0)
             play_and_show(s_path, s_tv.cursor);
         break;
     case KEY_BACK:
@@ -962,11 +1026,11 @@ static void q_delete(void)
     char path[PL_PATH];
 
     ui_pop_screen();
-    if (pls_path(s_lv.cursor - 1, path) == 0 && fs_truncate(path) == FS_OK) {
-        toast("Playlist deleted");
+    if (pls_path(s_lv.cursor - FIRST, path) == 0 && fs_truncate(path) == FS_OK) {
+        toast(LBM ? "Book's bookmarks deleted" : "Playlist deleted");
         pls_scan();
-        if (s_lv.cursor > s_npl)
-            s_lv.cursor = s_npl;
+        if (s_lv.cursor >= s_npl + FIRST)
+            s_lv.cursor = s_npl + FIRST > 0 ? s_npl + FIRST - 1 : 0;
     }
 }
 
@@ -989,10 +1053,10 @@ static void q_rename(void)
     ui_pop_screen();                    /* Quick settings */
     if (s_under == &x_plt_screen)
         strcpy(s_rpath, s_path);
-    else if (pls_path(s_lv.cursor - 1, s_rpath) != 0)
+    else if (pls_path(s_lv.cursor - FIRST, s_rpath) != 0)
         return;
     pl_name(s_rpath, s_kb, sizeof s_kb);
-    kb_open("Rename playlist", ren_done);
+    kb_open(s_bm ? "Rename book" : "Rename playlist", ren_done);
 }
 
 static const char *q_fav_value(void)
@@ -1072,20 +1136,27 @@ int x_quick_items(menu_item_t *it)
 {
     int n = 0;
 
+    int on_list = s_under == &x_pls_screen && s_npl > 0 && s_lv.cursor >= FIRST;
+
     if (s_under == &x_plt_screen && s_n > 0) {
-        it[n++] = (menu_item_t){ "Remove from playlist", 0, q_remove };
-        it[n++] = (menu_item_t){ "Move up", 0, q_up };
-        it[n++] = (menu_item_t){ "Move down", 0, q_down };
+        it[n++] = (menu_item_t){ s_bm ? "Remove bookmark" : "Remove from playlist",
+                                 0, q_remove };
+        if (!s_bm) {
+            it[n++] = (menu_item_t){ "Move up", 0, q_up };
+            it[n++] = (menu_item_t){ "Move down", 0, q_down };
+        }
     }
-    if (s_under == &x_plt_screen ||
-        (s_under == &x_pls_screen && s_lv.cursor > 0))
-        it[n++] = (menu_item_t){ "Rename playlist", 0, q_rename };
-    if (s_under == &x_pls_screen && s_lv.cursor > 0)
-        it[n++] = (menu_item_t){ "Delete playlist", 0, q_delete };
+    if (s_under == &x_plt_screen || on_list)
+        it[n++] = (menu_item_t){ s_bm ? "Rename book" : "Rename playlist", 0, q_rename };
+    if (on_list)
+        it[n++] = (menu_item_t){ LBM ? "Delete book" : "Delete playlist", 0, q_delete };
     if (s_qok) {
         it[n++] = (menu_item_t){ "Favourite", q_fav_value, q_fav };
-        it[n++] = (menu_item_t){ "Add to playlist", 0, q_add };
+        if (n < 6)
+            it[n++] = (menu_item_t){ "Add to playlist", 0, q_add };
     }
+    if (n < 6 && x_bm_on() && player_get_state() != PLAYER_STOPPED)
+        it[n++] = (menu_item_t){ "Add bookmark", 0, q_bookmark };
     return n;
 }
 
@@ -1100,5 +1171,151 @@ int x_quick_tail(menu_item_t *it)
 void x_pls_open(void)
 {
     s_pick = 0;
+    if (s_bm) {                         /* the screens were showing bookmarks */
+        s_bm = 0;
+        menu_view_init(&s_lv);
+    }
     ui_push_screen(&x_pls_screen);
+}
+
+/* ---- bookmarks ------------------------------------------------------------- */
+
+static signed char s_bm_off = -1;       /* cached BM_OFF state, -1 = unread */
+
+int x_bm_on(void)
+{
+    if (s_bm_off < 0) {
+        unsigned long size = 0;
+
+        s_bm_off = (signed char)(fs_size_file(BM_OFF, &size) == FS_OK && size > 0);
+    }
+    return !s_bm_off;
+}
+
+const char *x_bm_value(void)
+{
+    return x_bm_on() ? "On" : "Off";
+}
+
+/* Settings > Playback > Bookmarks. Off hides Library > Bookmarks and the
+ * Quick settings item; the bookmark files stay on the card. */
+void x_bm_toggle(void)
+{
+    int off = x_bm_on();
+
+    /* the device truncate cannot create a missing file: create it first */
+    if (fs_ensure_file(BM_OFF, 512u, 0) == FS_OK && fs_truncate(BM_OFF) == FS_OK &&
+        (!off || fs_append(BM_OFF, "off\n", 4) == FS_OK))
+        s_bm_off = (signed char)off;
+}
+
+void x_bm_open(void)
+{
+    s_pick = 0;
+    if (!s_bm) {
+        s_bm = 1;
+        menu_view_init(&s_lv);
+    }
+    ui_push_screen(&x_pls_screen);
+}
+
+/* Bookmark `i` of the open book: play its track inside its folder (the book
+ * goes on to the next chapter) and seek to the saved time. */
+static void bm_play(int i)
+{
+    char line[PL_LINE], dev[PL_PATH];
+    const char *name;
+    rd_t r;
+    long secs = -1;
+    int k = (i / PL_MARK) * PL_MARK, found = 0;
+    uint32_t pos = 0, got = 0, total = 0;
+    track_info_t ti;
+
+    if (rd_open(&r, s_path, (long)s_mark[i / PL_MARK]) != 0)
+        return;
+    while (!found && rd_line(&r, line, sizeof line) >= 0) {
+        const char *e = entry_of(line);
+
+        if (!e) {
+            if (bm_secs(line) >= 0)
+                secs = bm_secs(line);
+            continue;
+        }
+        if (k++ == i)
+            found = to_dev(s_path, e, dev, sizeof dev) == 0;
+        else
+            secs = -1;
+    }
+    fs_close(r.f);
+    name = found ? strrchr(dev, '/') : 0;
+    if (name == 0 || name == dev) {
+        toast("Bookmark not readable");
+        return;
+    }
+    *(char *)name++ = '\0';            /* dev = folder, name = file */
+    do {
+        if (fs_list_dir(dev, pos, &s_ent, 1, &got, &total) != 0 || got == 0) {
+            toast("Track not found");
+            return;
+        }
+    } while (strcmp(s_ent.name, name) != 0 && ++pos < total);
+    if (pos >= total || browser_play_folder(dev, pos) != PLAYER_OK) {
+        toast("Track not found");
+        return;
+    }
+    if (secs > 0)
+        (void)player_seek(secs * 1000L);
+    log_printf("bm: play %s/%s at %ld s", dev, name, secs);
+    player_screen_set_status(NULL);
+    if (player_get_track(&ti) == PLAYER_OK)
+        player_screen_set_track(ti.title, ti.duration_ms > 0
+                                              ? (uint32_t)(ti.duration_ms / 1000) : 0);
+    ui_push_screen(&player_screen);
+}
+
+/* Quick settings > Add bookmark: the playing track and position, into the
+ * book named after the track's folder. */
+static void q_bookmark(void)
+{
+    char book[64], path[PL_PATH], head[96], opt[40], tm[12];
+    track_info_t ti;
+    const char *end, *beg;
+    unsigned long size = 1;
+    long secs = player_get_position_ms() / 1000;
+    int rc = -1;
+
+    ui_pop_screen();                    /* Quick settings */
+    if (player_get_track(&ti) != PLAYER_OK || ti.path[0] == '\0') {
+        toast("Nothing playing");
+        return;
+    }
+    end = strrchr(ti.path, '/');
+    beg = end;
+    while (beg && beg > ti.path && beg[-1] != '/')
+        beg--;
+    if (end == 0 || beg == 0 || end - beg < 1 || end - beg >= (long)sizeof book ||
+        strncmp(ti.path, "/SD/", 4) != 0 || end == ti.path + 3)
+        base_noext(ti.path, book, sizeof book);     /* a file in the root */
+    else
+        snprintf(book, sizeof book, "%.*s", (int)(end - beg), beg);
+    snprintf(path, sizeof path, BM_DIR "/%s.m3u8", book);
+    snprintf(head, sizeof head, "#EXTM3U\n#PLAYLIST:%s\n", book);
+    snprintf(opt, sizeof opt, BM_OPT "%ld\n", secs < 0 ? 0L : secs);
+    (void)fs_target_mkdir(BM_DIR);
+    if (fs_size_file(path, &size) != FS_OK)
+        rc = fs_ensure_file(path, PL_BYTES, head);
+    else
+        rc = size == 0 ? fs_append(path, head, (uint32_t)strlen(head)) : FS_OK;
+    if (rc == FS_OK)
+        rc = fs_append(path, opt, (uint32_t)strlen(opt));
+    if (rc == FS_OK)
+        rc = pl_add(path, ti.path);
+    log_printf("bm: add %s %ld s rc %d", path, secs, rc);
+    if (rc != 0) {
+        toast("Could not save the bookmark");
+        return;
+    }
+    bm_time(secs, tm, sizeof tm);
+    snprintf(head, sizeof head, "Bookmarked at %s", tm);
+    toast(head);
 }

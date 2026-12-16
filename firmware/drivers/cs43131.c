@@ -468,6 +468,7 @@ void dac_output_off(void)
 #ifdef BOARD_AP30
     /* AP30: no hardware mute pin (GPIO2.0 is the wheel). Volume to mute,
      * headphone driver down, amp (GPIO1.4) off, then the same I2S close. */
+    ap30_i2s_live(0);                   /* Bluetooth module input off      */
     dac_volume_set(0xFF);
     ap30_gpio_out(2, 1, 1);             /* hardware mute ON (stock 0x308D8C2) */
     dac_map_write(0x00020000, 0x10);

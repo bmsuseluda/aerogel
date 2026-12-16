@@ -47,6 +47,15 @@ void *workbuf_claim(unsigned owner);
 /* Release the region (only the current owner can; anything else is ignored). */
 void workbuf_release(unsigned owner);
 
+#if defined(BOARD_AP30) && defined(RECHORD_AP_METADATA_ONLY)
+/* AP30: the metadata-only AP's only owner is the MP3 probe (window +
+ * residual, 7.2 KiB at the start; there is no fw_update on this board), so
+ * the upper half is free for the cover decoder's state (jpeg_small.c). */
+#define WORKBUF_UPPER_OFF   8192u
+#define WORKBUF_UPPER_BYTES (WORKBUF_BYTES - WORKBUF_UPPER_OFF)
+extern unsigned char workbuf_region[];
+#endif
+
 /* Current owner, WORKBUF_OWNER_NONE when free. */
 unsigned workbuf_owner(void);
 

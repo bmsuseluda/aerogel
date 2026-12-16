@@ -29,6 +29,9 @@
 #include "../../services/bt_link.h"
 #include "../../audio/dac_filter.h"
 #include "../internal/hal.h"
+#ifdef BOARD_AP30
+#include "../../startup/apx.h"
+#endif
 
 static rechord_settings_t s_settings;
 
@@ -93,9 +96,14 @@ static void on_select_controls(void)
 
 static void on_select_bt(void)
 {
-#ifndef BOARD_AP30                /* AP30 lists no Bluetooth rows */
-    ui_push_screen(&bluetooth_screen);
+#ifdef BOARD_AP30
+    if (!apx_ok()) {              /* the screen lives in aerogel.apx */
+        apx_missing();
+        ui_invalidate_all();
+        return;
+    }
 #endif
+    ui_push_screen(&bluetooth_screen);
 }
 
 /* DAC filter and Bluetooth level are persisted in the same cfg file but are
@@ -123,6 +131,25 @@ static void on_select_bt_level(void)
     s_settings.bt_level = s_settings.bt_level ? 0 : 1;
     player_set_bluetooth_level(s_settings.bt_level);   /* apply live */
 }
+
+#ifdef BOARD_AP30
+/* Bookmarks live in aerogel.apx (apx/x_pl.c), with their on/off state. */
+const char *x_bm_value(void);
+void x_bm_toggle(void);
+
+static const char *value_text_bm(void)
+{
+    return apx_ok() ? x_bm_value() : "Needs SD files";
+}
+
+static void on_select_bm(void)
+{
+    if (apx_ok())
+        x_bm_toggle();
+    else
+        apx_missing();
+}
+#endif
 
 /* AP30 headphone gain (CS43198 full scale 1 V / 2 V). */
 static const char *value_text_gain(void)
@@ -282,7 +309,8 @@ typedef enum {
     GROUP_BT,          /* Bluetooth screen (devices + pairing)               */
     GROUP_FILTER,      /* DAC reconstruction filter 1..5                     */
     GROUP_BT_LEVEL,    /* Bluetooth Standard / Louder                        */
-    GROUP_GAIN         /* AP30 headphone gain Low / High                     */
+    GROUP_GAIN,        /* AP30 headphone gain Low / High                     */
+    GROUP_BOOKMARKS    /* AP30 bookmarks on/off (state kept by aerogel.apx)  */
 } setting_group_kind_t;
 
 typedef struct {
@@ -292,19 +320,21 @@ typedef struct {
 } setting_group_item_t;
 
 #ifdef BOARD_AP30
-/* AP30: no Bluetooth hardware, so no Bluetooth rows; units on the labels;
- * the headphone gain switch next to the volume. */
+/* AP30: units on the labels; the headphone gain switch next to the volume.
+ * Bluetooth is its own Settings category (build_categories). */
 static const setting_group_item_t s_playback_items[] = {
     { "Volume (dB)", "volume", GROUP_KEY },
     { "Gain",    0, GROUP_GAIN },
     { "Shuffle", "shuffle", GROUP_KEY },
     { "Repeat",  "repeat_mode", GROUP_KEY },
     { "Resume",  "resume", GROUP_KEY },
+    { "Bookmarks", 0, GROUP_BOOKMARKS },
     { "Fade (ms)", "fade", GROUP_KEY },
     { "Auto-off (min)", "auto_off", GROUP_KEY },
     { "ReplayGain", "replaygain", GROUP_KEY },
     { "Equalizer", 0, GROUP_EQ },
     { "DAC filter", 0, GROUP_FILTER },
+    { "Bluetooth level", 0, GROUP_BT_LEVEL },
     { 0, 0, GROUP_KEY },
 };
 
@@ -349,7 +379,11 @@ static const setting_group_item_t *const s_group_items_spec[] = {
 static const char *const s_group_titles[] = { "Playback", "Interface" };
 #define SETTING_GROUP_COUNT 2
 
+#ifdef BOARD_AP30
+#define SETTING_CAT_COUNT (SETTING_GROUP_COUNT + 2)   /* + Bluetooth, System */
+#else
 #define SETTING_CAT_COUNT (SETTING_GROUP_COUNT + 1)   /* + System */
+#endif
 
 static void (*s_open_system)(void);
 
@@ -368,7 +402,7 @@ static menu_item_t s_cat_items[SETTING_CAT_COUNT];
 static menu_view_t s_view;
 static menu_model_t s_model = { "Settings", s_cat_items, SETTING_CAT_COUNT, NULL };
 
-static menu_item_t s_group_items[12];  /* Playback has 10 rows */
+static menu_item_t s_group_items[13];  /* AP30 Playback has 12 rows */
 static menu_model_t s_group_model = { "Playback", s_group_items, 0, NULL };
 static menu_view_t s_group_view;
 static int         s_group;
@@ -379,16 +413,24 @@ static void open_interface(void);
 
 static void build_categories(void)
 {
-    s_cat_items[0].label = "Playback";
-    s_cat_items[0].value_text = 0;
-    s_cat_items[0].on_select = open_playing;
-    s_cat_items[1].label = "Interface";
-    s_cat_items[1].value_text = 0;
-    s_cat_items[1].on_select = open_interface;
-    s_cat_items[2].label = "System";
-    s_cat_items[2].value_text = 0;
-    s_cat_items[2].on_select = open_system_row;
-    s_model.item_count = SETTING_CAT_COUNT;
+    int n = 0;
+
+#ifdef BOARD_AP30
+    /* Bluetooth first, as a category of its own with the live status. */
+    s_cat_items[n].label = "Bluetooth";
+    s_cat_items[n].value_text = bt_link_status_text;
+    s_cat_items[n++].on_select = on_select_bt;
+#endif
+    s_cat_items[n].label = "Playback";
+    s_cat_items[n].value_text = 0;
+    s_cat_items[n++].on_select = open_playing;
+    s_cat_items[n].label = "Interface";
+    s_cat_items[n].value_text = 0;
+    s_cat_items[n++].on_select = open_interface;
+    s_cat_items[n].label = "System";
+    s_cat_items[n].value_text = 0;
+    s_cat_items[n++].on_select = open_system_row;
+    s_model.item_count = n;
 }
 
 static void build_group_items(void)
@@ -424,6 +466,11 @@ static void build_group_items(void)
         } else if (spec[n].kind == GROUP_GAIN) {
             it->value_text = value_text_gain;
             it->on_select = on_select_gain;
+#ifdef BOARD_AP30
+        } else if (spec[n].kind == GROUP_BOOKMARKS) {
+            it->value_text = value_text_bm;
+            it->on_select = on_select_bm;
+#endif
         } else {
             const setting_schema_t *sch = settings_schema_find(spec[n].key);
             int k = (sch != 0) ? (int)(sch - setting_schema) : -1;

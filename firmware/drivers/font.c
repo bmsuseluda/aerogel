@@ -74,6 +74,8 @@ static const uint8_t accent_rows[12][2] = {
 };
 
 static const uint8_t glyph_inf[8] = { 0x00, 0x00, 0x6C, 0x92, 0x92, 0x6C, 0x00, 0x00 };
+/* U+26A1 high voltage: the charging mark beside the battery. */
+static const uint8_t glyph_bolt[8] = { 0x18, 0x30, 0x60, 0xF8, 0x30, 0x60, 0x80, 0x00 };
 
 uint32_t font_utf8_next(const char **ps)
 {
@@ -152,6 +154,10 @@ static int glyph_cp(uint32_t c, uint8_t g[FONT_CELL_H])
         return 0;
     if (c == 0x221Eu) {                                  /* infinity        */
         memcpy(g, glyph_inf, FONT_CELL_H);
+        return 1;
+    }
+    if (c == 0x26A1u) {                                  /* charging bolt   */
+        memcpy(g, glyph_bolt, FONT_CELL_H);
         return 1;
     }
     if (c >= 0xA0u && c < 0x180u) {

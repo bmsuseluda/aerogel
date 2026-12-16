@@ -79,11 +79,13 @@ MEMORY
        while every build below it boots (verified-good a1c3a9f 0x03049F7C,
        size-neutral 021513b 0x03049F84). Whatever sits at 0x0304A000+ is not
        ours; the linker now refuses to lay .bss into it. */
-    FW_RAM  (rwx) : ORIGIN = 0x03004000, LENGTH = 0x00042000   /* to 0x03046000 */
+    FW_RAM  (rwx) : ORIGIN = 0x03004000, LENGTH = 0x0003E400   /* to 0x03042400 */
 
-    /* FW_EXT: the top 16 KiB of AP RAM runs aerogel.apx, code loaded from the
-       SD card at mount (startup/apx.c). Not part of the flashed image. */
-    FW_EXT  (rwx) : ORIGIN = 0x03046000, LENGTH = 0x00004000   /* to 0x0304A000 */
+    /* FW_EXT: the top 31 KiB of AP RAM runs aerogel.apx, code loaded from the
+       SD card at mount (startup/apx.c). Not part of the flashed image.
+       (16 KiB from 0x03046000 until the Bluetooth stack moved in; 31 KiB
+       since the cover decoder state moved into the work region, v64.) */
+    FW_EXT  (rwx) : ORIGIN = 0x03042400, LENGTH = 0x00007C00   /* to 0x0304A000 */
 }
 
 /* ---- stacks ----------------------------------------------------------- */
@@ -123,7 +125,8 @@ SECTIONS
         /* m4a.o / ogg.o (MP4 / Ogg probes) live in FW_CODE: room for game_ap */
         *mp4_lite.o(.text* .rodata*)
         *apx.o(.text* .rodata*)               /* aerogel.apx loader */
-        *quick_screen.o(.text* .rodata*)      /* pushed only when apx_ok() */
+        *bt_proto.o(.text* .rodata*)          /* Bluetooth frames (core) */
+        *bt_gate.o(.text* .rodata*)           /* Bluetooth gate to aerogel.apx */
         . = ALIGN(4);
     } > FW_CODE2
 
@@ -136,6 +139,11 @@ SECTIONS
         *game_ap.o(.text* .rodata* .data*)
         *library_screen.o(.text* .rodata* .data*)
         *x_*.o(.text* .rodata* .data*)
+        *quick_screen.o(.text* .rodata* .data*) /* pushed only when apx_ok() */
+        *bt_link.o(.text* .rodata* .data*)    /* Bluetooth policy  */
+        *bt_store.o(.text* .rodata* .data*)
+        *bt_hw.o(.text* .rodata* .data*)
+        *bluetooth_screen.o(.text* .rodata* .data*)
         . = ALIGN(4);
         _apx_load_end = .;
     } > FW_EXT
@@ -145,10 +153,14 @@ SECTIONS
         *quick_screen.o(.bss* COMMON)
         *library_screen.o(.bss* COMMON)
         *x_*.o(.bss* COMMON)
+        *bt_link.o(.bss* COMMON)
+        *bt_store.o(.bss* COMMON)
+        *bt_hw.o(.bss* COMMON)
+        *bluetooth_screen.o(.bss* COMMON)
         . = ALIGN(4);
         _apx_bss_end = .;
     } > FW_EXT
-    ASSERT(_apx_start == 0x03046000, "aerogel.apx must start at APX_BASE")
+    ASSERT(_apx_start == 0x03042400, "aerogel.apx must start at APX_BASE")
 
     .text : ALIGN(4)   /* not ".text ALIGN(4) :": that would take '.' from .text2 */
     {

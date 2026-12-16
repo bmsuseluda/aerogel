@@ -23,6 +23,7 @@
 #include "cs43131.h"
 #include "dac_filter.h"
 #include "rknano_i2s.h"
+void log_printf(const char *fmt, ...);
 
 /* BRNOMT-98: set the volume while the hardware mute is still asserted instead
  * of ramping 0xFF -> user (~86 ms at 0 dB). Build with
@@ -118,8 +119,17 @@ static uint8_t ao_user_atten(void)
     if (s_volume_db <= VOL_OFF_DB)
         return 0xFE;              /* -inf step: deepest code that is not the
                                      0xFF "faded out" marker               */
+#ifdef BOARD_AP30
+    /* AP30: the module's analogue input wants line level (device tests
+     * v59-v61: -29 dB and below inaudible, -10 dB barely loud enough).
+     * Standard divides the attenuation by 3 (wheel -30 dB plays at -10 dB);
+     * Louder is fixed 0 dB line level, volume set on the car/earphones. */
+    if (s_bt_routed)
+        code = s_bt_louder ? 0 : code / 3;
+#else
     if (!s_bt_louder && s_bt_routed)
         code += AO_BT_STANDARD_EXTRA_CODES;
+#endif
     if (code > 0xFE)
         code = 0xFE;
     return (uint8_t)code;
@@ -781,6 +791,8 @@ void audio_output_bluetooth_route(int routed)
         return;
     s_bt_routed = routed;
     ao_reapply_user_level();
+    log_printf("audio: bt route %d, vol %d dB, atten code %u", routed,
+               (int)s_volume_db, (unsigned)ao_user_atten());
 }
 
 int audio_output_feed_blocking(const int16_t *pcm, int frames)

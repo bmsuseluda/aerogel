@@ -689,6 +689,7 @@ void mock_bt_set_device(int index, const char *name)
         return;
     snprintf(s_mock_bt.devices[index].name, BT_NAME_MAX, "%s", name);
     s_mock_bt.devices[index].addr[0] = (uint8_t)index;
+    s_mock_bt.saved_mask = (uint16_t)(s_mock_bt.saved_mask | (1u << index));
 }
 
 int mock_bt_action_count(void) { return s_mock_bt_actions; }
@@ -720,6 +721,13 @@ void bt_link_scan(unsigned long now)
 {
     s_mock_bt_actions++;
     s_mock_bt.state = BT_STATE_SCANNING;
+    s_mock_now = now;
+}
+
+void bt_link_stop_scan(unsigned long now)
+{
+    s_mock_bt_actions++;
+    s_mock_bt.state = BT_STATE_READY;
     s_mock_now = now;
 }
 

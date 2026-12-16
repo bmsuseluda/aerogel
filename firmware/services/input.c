@@ -95,6 +95,7 @@ static int s_scan_min = ADC_IDLE;    /* lowest ADC seen since idle — the
 #define AP30_ADC_IDLE      950   /* at or above: no key (idle measured ~1023) */
 #define AP30_ADC_SETTLE     12   /* max step between samples of a settled key */
 #define AP30_RELEASE_SCANS   6   /* 30 ms of idle at the 5 ms scan            */
+#define AP30_SWITCH_SCANS    8   /* 40 ms of another settled key: hand over   */
 #endif
 static int s_debounce_vol = INPUT_DEBOUNCE_SCANS_VOL;
 
@@ -256,16 +257,20 @@ int input_scan(int adc_value, int power)
             key = input_map_adc(adc_value);
         else
             key = KEY_NONE - 1;        /* unsettled: no key, no release */
-        if (key > KEY_NONE && key != KEY_POWER &&
-            s_scan_held != KEY_NONE && key != s_scan_held)
-            key = KEY_NONE - 1;        /* another key while held: ignore */
         if (key == KEY_NONE - 1 || (key == KEY_NONE && adc_value < AP30_ADC_IDLE)) {
             s_scan_last = KEY_NONE - 1;   /* restart any stability run */
             return 0;
         }
         if (key != KEY_NONE)
             s_scan_min = power ? -1 : adc_value;
-        needed = (key == KEY_NONE) ? AP30_RELEASE_SCANS : INPUT_DEBOUNCE_SCANS;
+        /* Another key while one is held: a quick Down-then-A can skip the
+         * idle gap (or fall in a busy UI pass), and waiting for a release
+         * there dropped the A. Hand over once the new key has read steady
+         * for AP30_SWITCH_SCANS (longer than any release/landing sweep). */
+        if (key > KEY_NONE && s_scan_held != KEY_NONE && key != s_scan_held)
+            needed = AP30_SWITCH_SCANS;
+        else
+            needed = (key == KEY_NONE) ? AP30_RELEASE_SCANS : INPUT_DEBOUNCE_SCANS;
     }
 #else
     if (power) {
@@ -336,6 +341,10 @@ int input_scan(int adc_value, int power)
         }
         return 0;
     }
+#ifdef BOARD_AP30
+    if (s_scan_held != KEY_NONE)       /* direct hand-over: release first */
+        (void)input_push_kind(s_scan_held, -1, INPUT_RELEASE, s_long_fired);
+#endif
     s_scan_held = key;
     s_press_ms = now;
     s_last_repeat_ms = now;

@@ -8,8 +8,10 @@
  *
  * Timings follow the field notes in docs/rewrite/bluetooth.md.
  */
+#include <stdio.h>
 #include <string.h>
 
+#define BT_APX_IMPL 1      /* AP30: this file runs from aerogel.apx */
 #include "bt_link.h"
 #include "bt_store.h"
 #include "../drivers/bt_hw.h"
@@ -28,8 +30,21 @@ extern int player_prev(void) __attribute__((weak));
 #define BT_RX_PER_SERVICE  256
 #define BT_FRAMES_PER_SERVICE 4
 #define BT_CONNECT_LIMIT_MS 30000UL   /* give up a stuck device switch */
+#define BT_AUTO_LIMIT_S     20u       /* an automatic attempt gives up sooner */
+#define BT_PAIR_LIMIT_S     60u       /* first pairing: accept on the car   */
+#define BT_SCAN_HOLD_MS     65000UL   /* no auto-connect during a search    */
+#define BT_SCAN_GAP_MS      800UL     /* after cancelling an attempt        */
+#define BT_SAVE_MAX         8         /* devices persisted in /.rechord/BT  */
+#define BT_LINK_WAIT_MS     10000UL   /* after CLOK: let the link come up   */
 
+#if defined(BOARD_AP30)
+/* Not static: services/bt_gate.c hands out its address without calling into
+ * aerogel.apx (the gate must never run extension code before it is loaded). */
+bt_proto_t btx_s_bt;
+#define s_bt btx_s_bt
+#else
 static bt_proto_t s_bt;
+#endif
 static unsigned long s_last_attempt;
 static unsigned long s_ignore_remote_until;
 static unsigned long s_idle_since;
@@ -49,6 +64,26 @@ static uint8_t s_remote_pauses;
 static uint8_t s_remote_nexts;
 static uint8_t s_remote_prevs;
 static uint8_t s_known_count;
+static uint8_t s_auto_next;       /* round-robin over the saved devices */
+static int8_t  s_last_connected = -1; /* device of the link on_connected saw */
+static uint8_t s_idle_playing;    /* player state when idle-off happened */
+static uint8_t s_scan_pending;    /* search queued behind a cancel      */
+static unsigned long s_scan_at;
+static unsigned long s_auto_hold_until;
+
+/* "Unnamed 11:22:33" for a device that has not reported a name. */
+static const char *dev_label(const bt_device_t *d)
+{
+    static char buf[24];
+
+    if (d == 0)
+        return "?";
+    if (d->name[0] != '\0')
+        return d->name;
+    snprintf(buf, sizeof buf, "Unnamed %02X:%02X:%02X", d->addr[3], d->addr[4],
+             d->addr[5]);
+    return buf;
+}
 
 static void send_frame(const bt_frame_t *f)
 {
@@ -64,7 +99,7 @@ static void save_devices(void)
     memset(&st, 0, sizeof st);
     st.on = s_on;
     /* Only user-chosen devices are remembered; scan results are ephemeral. */
-    for (i = 0; i < s_bt.count && n < BT_DEV_MAX; i++) {
+    for (i = 0; i < s_bt.count && n < BT_SAVE_MAX; i++) {
         if (bt_proto_is_saved(&s_bt, i))
             st.devices[n++] = s_bt.devices[i];
     }
@@ -103,6 +138,7 @@ static void module_off(void)
 
 static void on_connected(unsigned long now)
 {
+    s_last_connected = s_bt.connected;
     if (s_bt.connected >= 0) {
         bt_proto_mark_saved(&s_bt, s_bt.connected);
         bt_proto_promote_device(&s_bt, s_bt.connected);
@@ -114,7 +150,7 @@ static void on_connected(unsigned long now)
     s_last_attempt = now;
     s_idle_since = now;
     s_ignore_remote_until = now + BT_REMOTE_GUARD_MS;
-        log_printf("bt: connected %s", d != 0 ? d->name : "?");
+        log_printf("bt: connected %s", dev_label(d));
     }
 }
 
@@ -126,6 +162,7 @@ static void on_link_lost(unsigned long now)
         log_printf("bt: link lost, playback paused");
     }
     s_stream_wanted = 0;
+    s_last_connected = -1;
     s_last_attempt = now;
     s_ignore_remote_until = now + BT_REMOTE_GUARD_MS;
     log_printf("bt: disconnected");
@@ -133,12 +170,30 @@ static void on_link_lost(unsigned long now)
 
 static void follow_state(unsigned long now)
 {
+    /* A link first reported without its device (a car that connects by
+     * itself, "CH" before the status names it): once the status query names
+     * the device, save it and pick its output profile like any new link. */
+    if (s_bt.state == BT_STATE_CONNECTED && s_last_state == BT_STATE_CONNECTED &&
+        s_bt.connected != s_last_connected && s_bt.connected >= 0)
+        on_connected(now);
     if (s_bt.state == s_last_state)
         return;
     if (s_bt.state == BT_STATE_CONNECTED)
         on_connected(now);
     else if (s_last_state == BT_STATE_CONNECTED)
         on_link_lost(now);
+    if (s_last_state == BT_STATE_CONNECTING && s_bt.state == BT_STATE_READY) {
+        /* An attempt ended. After CLOK the link (CQO) follows a moment
+         * later: a new CL06 now would cut it off (device test v58, where a
+         * slow 8 s pairing was interrupted by the 5 s auto-connect forever).
+         * A refused or unanswered attempt moves on to the next device. */
+        if (s_bt.pairing == BT_PAIR_OK &&
+            (long)(s_auto_hold_until - (now + BT_LINK_WAIT_MS)) < 0)
+            s_auto_hold_until = now + BT_LINK_WAIT_MS;
+        log_printf("bt: attempt ended (%s)",
+                   s_bt.pairing == BT_PAIR_OK ? "paired, waiting for link"
+                   : s_bt.pairing == BT_PAIR_FAILED ? "refused" : "no answer");
+    }
     if (s_bt.state == BT_STATE_READY)
         log_printf("bt: ready v%c", s_bt.version != 0 ? s_bt.version : '?');
     s_last_state = s_bt.state;
@@ -184,16 +239,48 @@ static void handle_remote(unsigned long now)
 
 /* ---- service ------------------------------------------------------------ */
 
-static void attempt_connect(unsigned long now, int index)
+static void attempt_connect(unsigned long now, int index, unsigned limit_s)
 {
     bt_frame_t f;
 
     if (index < 0 || index >= s_bt.count)
         return;
-    if (bt_proto_connect(&s_bt, index, now, &f)) {
+    if (bt_proto_connect_for(&s_bt, index, limit_s, now, &f)) {
         send_frame(&f);
         s_last_attempt = now;
-        log_printf("bt: connecting %s", s_bt.devices[index].name);
+        /* follow_state already ran this pass: note CONNECTING now, or the
+         * CONNECTING -> READY edge (attempt ended) is never seen. */
+        s_last_state = s_bt.state;
+        log_printf("bt: connecting %s (%us)", dev_label(&s_bt.devices[index]),
+                   limit_s);
+    }
+}
+
+/* The next saved device after the last one tried: with a car and earbuds
+ * saved, each is tried in turn instead of only the most recent forever. */
+static int next_saved(void)
+{
+    int k;
+
+    for (k = 0; k < s_bt.count; k++) {
+        int i = (s_auto_next + k) % s_bt.count;
+
+        if (bt_proto_is_saved(&s_bt, i)) {
+            s_auto_next = (uint8_t)((i + 1) % s_bt.count);
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void start_scan(unsigned long now)
+{
+    bt_frame_t f;
+
+    if (bt_proto_scan(&s_bt, now, &f)) {
+        send_frame(&f);
+        s_auto_hold_until = now + BT_SCAN_HOLD_MS;
+        log_printf("bt: scan");
     }
 }
 
@@ -204,9 +291,21 @@ void bt_link_service(unsigned long now)
     if (!s_init || !s_on)
         return;
     if (!bt_hw_powered()) {
-        /* Back from a USB park (not from an idle-off sleep). */
-        if (!s_idle_off)
+        /* Back from a USB park (not from an idle-off sleep). Pressing play
+         * also wakes an idle-off module: getting into the car long after the
+         * last link, play reconnects without opening the Bluetooth screen.
+         * A manual disconnect from an earlier session no longer holds the
+         * saved devices back. */
+        if (!s_idle_off) {
             module_on(now);
+        } else if (!player_playing()) {
+            s_idle_playing = 0;        /* the next play is a fresh press */
+        } else if (!s_idle_playing) {
+            s_idle_off = 0;
+            s_user_disconnected = 0;
+            module_on(now);
+            log_printf("bt: woken by play");
+        }
         return;
     }
 
@@ -229,7 +328,7 @@ void bt_link_service(unsigned long now)
     if (s_bt.count > s_known_count) {
         const bt_device_t *d = &s_bt.devices[s_bt.count - 1];
 
-        log_printf("bt: found %s", d->name[0] != '\0' ? d->name : "?");
+        log_printf("bt: found %s", dev_label(d));
         s_known_count = s_bt.count;
     }
 
@@ -256,24 +355,29 @@ void bt_link_service(unsigned long now)
             int target = s_pending_target;
 
             s_pending_target = -1;
-            attempt_connect(now, target);
+            attempt_connect(now, target, BT_PAIR_LIMIT_S);
         } else if (now - s_pending_at >= BT_CONNECT_LIMIT_MS) {
             s_pending_target = -1;     /* the module never dropped the link */
         }
     }
 
-    /* Auto-connect to the most recent device. */
-    if (s_bt.state == BT_STATE_READY && s_bt.count > 0 &&
-        !s_user_disconnected && s_pending_target < 0 &&
-        now - s_last_attempt >= BT_RETRY_MS) {
-        int i;
+    /* A search queued behind a cancelled attempt. */
+    if (s_scan_pending && s_bt.state == BT_STATE_READY &&
+        now - s_scan_at >= BT_SCAN_GAP_MS) {
+        s_scan_pending = 0;
+        start_scan(now);
+    }
 
-        for (i = 0; i < s_bt.count; i++) {
-            if (bt_proto_is_saved(&s_bt, i)) {
-                attempt_connect(now, i);
-                break;
-            }
-        }
+    /* Auto-connect: the saved devices in turn, most recent first. Held off
+     * while a search runs so the user can pick a new device. */
+    if (s_bt.state == BT_STATE_READY && s_bt.count > 0 &&
+        !s_user_disconnected && s_pending_target < 0 && !s_scan_pending &&
+        (long)(now - s_auto_hold_until) >= 0 &&
+        now - s_last_attempt >= BT_RETRY_MS) {
+        int i = next_saved();
+
+        if (i >= 0)
+            attempt_connect(now, i, BT_AUTO_LIMIT_S);
     }
 
     /* Idle off while nothing is connected and the Bluetooth screen is not
@@ -282,6 +386,7 @@ void bt_link_service(unsigned long now)
         now - s_idle_since >= BT_IDLE_OFF_MS) {
         module_off();
         s_idle_off = 1;
+        s_idle_playing = (uint8_t)player_playing();
         log_printf("bt: idle off");
     }
 
@@ -304,6 +409,11 @@ void bt_link_init(unsigned long now)
     s_idle_since = now;
     s_pending_target = -1;
     s_known_count = (uint8_t)s_bt.count;
+    s_auto_hold_until = now;
+    s_auto_next = 0;
+    s_scan_pending = 0;
+    s_last_connected = -1;
+    s_idle_playing = 0;
     if (s_on)
         module_on(now);
 }
@@ -360,17 +470,39 @@ void bt_link_set_display(int on, unsigned long now)
 
 void bt_link_scan(unsigned long now)
 {
-    bt_frame_t f;
-
     if (!s_on)
         return;
     s_idle_off = 0;
+    s_idle_since = now;
     if (!bt_hw_powered())
         module_on(now);
-    if (bt_proto_scan(&s_bt, now, &f)) {
-        send_frame(&f);
-        log_printf("bt: scan");
+    s_auto_hold_until = now + BT_SCAN_HOLD_MS;
+    if (s_bt.state == BT_STATE_CONNECTING) {
+        /* An automatic reconnect (earbuds not around) would refuse the
+         * search for up to 20 s: cancel it, search right after. */
+        bt_frame_t f;
+
+        if (bt_proto_disconnect(&s_bt, now, &f))
+            send_frame(&f);
+        s_scan_pending = 1;
+        s_scan_at = now;
+        log_printf("bt: attempt cancelled for scan");
+        return;
     }
+    if (s_bt.state == BT_STATE_READY)
+        start_scan(now);
+    else
+        s_scan_pending = 1, s_scan_at = now;   /* starting: once ready */
+}
+
+void bt_link_stop_scan(unsigned long now)
+{
+    bt_frame_t f;
+
+    s_scan_pending = 0;
+    if (bt_proto_stop_scan(&s_bt, now, &f))
+        send_frame(&f);
+    s_auto_hold_until = now + BT_RETRY_MS;
 }
 
 void bt_link_connect(int device, unsigned long now)
@@ -378,6 +510,11 @@ void bt_link_connect(int device, unsigned long now)
     if (!s_on || device < 0 || device >= s_bt.count)
         return;
     s_user_disconnected = 0;
+    s_scan_pending = 0;
+    {
+        /* A device never paired before waits for "Pair?" on the car. */
+        unsigned limit = bt_proto_is_saved(&s_bt, device) ? 30u
+                                                           : BT_PAIR_LIMIT_S;
     bt_proto_mark_saved(&s_bt, device);
     s_dirty = 1;
     if (s_bt.state == BT_STATE_CONNECTED) {
@@ -389,7 +526,9 @@ void bt_link_connect(int device, unsigned long now)
         s_pending_at = now;
         return;
     }
-    attempt_connect(now, device);
+    /* From a search the module takes CL06 directly (EchoPod field notes). */
+    attempt_connect(now, device, limit);
+    }
 }
 
 void bt_link_disconnect(unsigned long now)
@@ -445,7 +584,7 @@ const char *bt_link_status_text(void)
     case BT_STATE_CONNECTED: {
         const bt_device_t *d = bt_proto_connected(&s_bt);
 
-        return d != 0 ? d->name : "Connected";
+        return d != 0 ? dev_label(d) : "Connected";
     }
     case BT_STATE_READY:
     default:

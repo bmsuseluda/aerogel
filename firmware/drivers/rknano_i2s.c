@@ -165,11 +165,24 @@ void dac_gpio_out(int port, int pin, int level)
 /* AP30 audio pins (stock codec open, m033 0x0308DDD0): GPIO0.12, GPIO1.4,
  * GPIO2.14, GPIO2.2. dac_gpio_out() stays a no-op for the Echo callers;
  * the AP30 bring-up drives its own pins through this. */
+extern uint8_t g_bt_routed;                    /* services/bt_gate.c */
+static uint8_t s_i2s_live;      /* I2S1 transmitting: DAC output is music */
+
 void ap30_gpio_out(int port, int pin, int level)
 {
     static const uint32_t base[3] = { 0x40160000u, 0x40170000u, 0x50030000u };
     dac_gpio_t *g = (dac_gpio_t *)(uintptr_t)base[port % 3];
     uint32_t bit = 1u << (unsigned)(pin & 31);
+
+    /* Keep the Bluetooth route's pins while routed: headphone amp muted,
+     * DAC output switched to the module only while I2S runs (an idle or
+     * relocking DAC is heard as loud static, device test v59). */
+    if (g_bt_routed && port == 2) {
+        if (pin == 14)
+            level = s_i2s_live ? 0 : 1;
+        else if (pin == 1)
+            level = 1;
+    }
 
     grf_iomux(port, pin, 0);
     if (level)
@@ -177,6 +190,31 @@ void ap30_gpio_out(int port, int pin, int level)
     else
         g->dr &= ~bit;
     g->ddr |= bit;
+}
+
+/* Stock's Bluetooth streaming housekeeping (EchoPod's register dumps of
+ * the Echo Mini stock while streaming). Device test v59-v62: the AP30 module
+ * stays silent without it (GPIO2.14 alone is not enough). Re-applied on
+ * every route and I2S start, so a DAC relock cannot undo it. */
+void ap30_bt_housekeeping(void)
+{
+    REG32(CRU_BASE + 0x84u) = 0x00920092u;   /* CRU */
+    REG32(CRU_BASE + 0xA0u) = 0x00020002u;
+    REG32(CRU_BASE + 0xC0u) = 0x00680068u;
+    REG32(GRF_BASE + 0xC4u) = 0x00010000u;   /* GRF */
+    REG32(GRF_BASE + 0x14u) = 0x00200020u;
+    REG32(GRF_BASE + 0x54u) = 0x00010001u;
+}
+
+/* I2S1 started or stopped: re-apply the module switch (GPIO2.14). */
+void ap30_i2s_live(int live)
+{
+    s_i2s_live = live ? 1u : 0u;
+    if (g_bt_routed) {
+        if (live)
+            ap30_bt_housekeeping();
+        ap30_gpio_out(2, 14, 0);    /* level chosen by the route override */
+    }
 }
 #endif
 
@@ -230,6 +268,9 @@ void i2s1_setup(uint32_t rate, uint32_t mclk)
 
     cru_rst(R_I2S1_SRST, 0);               /* ref: release I2S1 reset    */
 
+#ifdef BOARD_AP30
+    ap30_i2s_live(0);       /* relock: module off until playback starts */
+#endif
     I2S_XFER = 0;
     I2S_CLR = 1;
     delay_loops(400000);
@@ -360,10 +401,16 @@ void rknano_i2s_start(void)
     s_fifo_lo = 0x3Fu;
     s_fifo_hi = 0;
     I2S_XFER = 1;
+#ifdef BOARD_AP30
+    ap30_i2s_live(1);
+#endif
 }
 
 void rknano_i2s_stop(void)
 {
+#ifdef BOARD_AP30
+    ap30_i2s_live(0);
+#endif
     I2S_XFER = 0;
 }
 

@@ -59,4 +59,10 @@ int  x_quick_tail(menu_item_t *it);
 /* Library > Playlists. */
 void x_pls_open(void);
 
+/* Bookmarks (Library > Bookmarks, Settings > Playback > Bookmarks). */
+void x_bm_open(void);
+int  x_bm_on(void);
+const char *x_bm_value(void);
+void x_bm_toggle(void);
+
 #endif

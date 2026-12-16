@@ -17,6 +17,9 @@
 #include <string.h>
 
 #include "jpeg_small.h"
+#ifdef BOARD_AP30
+#include "workbuf.h"
+#endif
 
 #define MAX_SIDE 128
 
@@ -33,8 +36,11 @@ typedef struct {
     int pred;                    /* DC predictor                           */
 } comp_t;
 
-/* All decoder state is static: ~4.5 KiB, no heap, a small stack. */
-static struct {
+/* All decoder state in one struct: ~6.4 KiB, no heap, a small stack. On the
+ * AP30 it lives in the upper half of the shared work region, which the
+ * metadata-only AP never uses (WORKBUF_UPPER_OFF): 6.5 KiB more for
+ * aerogel.apx. */
+typedef struct {
     jpg_read_fn rd;
     void *user;
     uint8_t in[2048];
@@ -51,7 +57,12 @@ static struct {
     uint8_t got_sof, prog, al;
     uint8_t cbuf[3][64];         /* one MCU at reduced scale, per component */
     uint16_t srcx[MAX_SIDE], srcy[MAX_SIDE];
-} J;
+} jpg_state_t;
+#ifdef BOARD_AP30
+#define J (*(jpg_state_t *)(void *)(workbuf_region + WORKBUF_UPPER_OFF))
+#else
+static jpg_state_t J;
+#endif
 
 /* Zigzag index -> natural (row * 8 + col) index. */
 static const uint8_t k_natural[64] = {
@@ -482,11 +493,9 @@ static int scan(uint16_t *out, int side, void (*yield)(void))
     return JPG_OK;
 }
 
-int jpg_decode_square(jpg_read_fn rd, void *user, uint16_t *out, int side,
-                      void (*yield)(void))
+static int decode(jpg_read_fn rd, void *user, uint16_t *out, int side,
+                  void (*yield)(void))
 {
-    if (rd == 0 || out == 0 || side < 1 || side > MAX_SIDE)
-        return JPG_ERR_ARG;
     memset(&J, 0, sizeof J);
     J.rd = rd;
     J.user = user;
@@ -542,4 +551,19 @@ int jpg_decode_square(jpg_read_fn rd, void *user, uint16_t *out, int side,
         if (r != JPG_OK)
             return r;
     }
+}
+
+int jpg_decode_square(jpg_read_fn rd, void *user, uint16_t *out, int side,
+                      void (*yield)(void))
+{
+    int rc;
+
+    if (rd == 0 || out == 0 || side < 1 || side > MAX_SIDE)
+        return JPG_ERR_ARG;
+#ifdef BOARD_AP30
+    _Static_assert(sizeof(jpg_state_t) <= WORKBUF_UPPER_BYTES,
+                   "jpeg state exceeds the work region's upper half");
+#endif
+    rc = decode(rd, user, out, side, yield);
+    return rc;
 }

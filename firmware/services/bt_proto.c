@@ -17,7 +17,11 @@
 
 enum {
     BT_SCAN_HEADER = 4,
+#ifdef BOARD_AP30
+    BT_SCAN_PAYLOAD_LIMIT = 100,       /* any two-digit length: long names */
+#else
     BT_SCAN_PAYLOAD_LIMIT = 38,
+#endif
     BT_CONNECTED_HEADER = 5,
     BT_SHORT_FRAME = 2,
     BT_STATUS_FRAME = 3,
@@ -25,7 +29,11 @@ enum {
     BT_COMMAND_SIZE = 5,
     BT_ADDRESS_COMMAND_SIZE = 10,
 
+#ifdef BOARD_AP30
+    BT_STREAM_ON_LEVEL = 0x14,         /* stock AP30 (0x03066C2A)          */
+#else
     BT_STREAM_ON_LEVEL = 0x1E,
+#endif
     BT_PLAY_NOTICE = 0x86,
     BT_PAUSE_NOTICE = 0x87,
 
@@ -36,7 +44,12 @@ enum {
     BT_SILENCE_MS = 2,
     BT_READY_TIMEOUT_MS = 5000,
     BT_SCAN_RETRY_MS = 4000,
+#ifdef BOARD_AP30
+    BT_SCAN_LIMIT_MS = 60000,          /* cars can take a while to appear  */
+#else
     BT_SCAN_LIMIT_MS = 30000,
+#endif
+    BT_RESCAN_GAP_MS = 500,
     BT_QUERY_PERIOD_MS = 3000,
     BT_LINK_QUERY_MS = 500,
     BT_CONNECT_QUERY_MS = 1000,
@@ -95,37 +108,70 @@ static void copy_device(bt_device_t *out, const uint8_t *payload, uint32_t len)
     out->name[n] = '\0';
 }
 
-/* Find or add a device; returns its index or -1. */
+/* Drop bit `index` from a mask, shifting the higher bits down. */
+static uint16_t mask_drop(uint16_t m, int index)
+{
+    uint16_t low = (uint16_t)(m & ((1u << index) - 1u));
+    uint16_t high = (uint16_t)((m >> (index + 1)) << index);
+
+    return (uint16_t)(low | high);
+}
+
+/* Move bit `index` to bit 0, shifting bits 0..index-1 up by one. */
+static uint16_t mask_front(uint16_t m, int index)
+{
+    uint16_t moved = (uint16_t)((m >> index) & 1u);
+    uint16_t low = (uint16_t)(m & ((1u << index) - 1u));
+    uint16_t high = (uint16_t)(m & (uint16_t)~((1u << (index + 1)) - 1u));
+
+    return (uint16_t)(high | (uint16_t)(low << 1) | moved);
+}
+
+/* Which entry gives way when the table is full: the oldest one the user never
+ * chose, preferring one not heard in this scan. Saved, connected and target
+ * devices are never evicted (a crowded scan used to push them out). -1 when
+ * every entry is protected. */
+static int evict_candidate(const bt_proto_t *bt)
+{
+    int i, fallback = -1;
+
+    for (i = 0; i < bt->count; i++) {
+        if (((bt->saved_mask >> i) & 1u) || i == bt->connected ||
+            i == bt->target)
+            continue;
+        if (!((bt->found_mask >> i) & 1u))
+            return i;
+        if (fallback < 0)
+            fallback = i;
+    }
+    return fallback;
+}
+
+/* Find or add a device; returns its index or -1. A device that reports no
+ * name is kept (shown by its address): some head units answer the inquiry
+ * before their name is known. */
 static int remember_device(bt_proto_t *bt, const uint8_t *payload, uint32_t len)
 {
     int idx;
 
-    if (len <= BT_ADDR_LEN)
+    if (len < BT_ADDR_LEN)
         return -1;
     idx = device_index(bt, payload);
     if (idx >= 0) {
-        bt->found_mask = (uint8_t)(bt->found_mask | (1u << idx));
+        bt->found_mask = (uint16_t)(bt->found_mask | (1u << idx));
+        if (bt->devices[idx].name[0] == '\0' && len > BT_ADDR_LEN)
+            copy_device(&bt->devices[idx], payload, len);
         return idx;
     }
     if (bt->count == BT_DEV_MAX) {
-        int i;
+        int victim = evict_candidate(bt);
 
-        for (i = 1; i < BT_DEV_MAX; i++)
-            bt->devices[i - 1] = bt->devices[i];
-        bt->count--;
-        bt->found_mask = (uint8_t)(bt->found_mask >> 1);
-        bt->saved_mask = (uint8_t)(bt->saved_mask >> 1);
-        if (bt->connected > 0)
-            bt->connected--;
-        else if (bt->connected == 0)
-            bt->connected = -1;
-        if (bt->target > 0)
-            bt->target--;
-        else if (bt->target == 0)
-            bt->target = -1;
+        if (victim < 0)
+            return -1;
+        bt_proto_remove_device(bt, victim);
     }
     copy_device(&bt->devices[bt->count], payload, len);
-    bt->found_mask = (uint8_t)(bt->found_mask | (1u << bt->count));
+    bt->found_mask = (uint16_t)(bt->found_mask | (1u << bt->count));
     return bt->count++;
 }
 
@@ -224,8 +270,16 @@ static void handle_scan(bt_proto_t *bt, const uint8_t *b, uint32_t size,
                         unsigned long now)
 {
     if (word_is(b + 2, 'E', 'N') || size == BT_SCAN_HEADER) {
-        if (!word_is(b + 2, 'E', 'R') && bt->state == BT_STATE_SCANNING)
-            set_state(bt, BT_STATE_READY, now);
+        if (!word_is(b + 2, 'E', 'R') && bt->state == BT_STATE_SCANNING) {
+            /* One inquiry ended: keep searching while the window is open
+             * (state_ms is the scan start; the rescan does not reset it). */
+            if (now - bt->state_ms + BT_RESCAN_GAP_MS < BT_SCAN_LIMIT_MS) {
+                bt->rescan = 1;
+                bt->last_byte_ms = now;
+            } else {
+                set_state(bt, BT_STATE_READY, now);
+            }
+        }
         return;
     }
     (void)remember_device(bt, b + BT_SCAN_HEADER, size - BT_SCAN_HEADER);
@@ -428,6 +482,7 @@ int bt_proto_scan(bt_proto_t *bt, unsigned long now, bt_frame_t *out)
         return 0;
     set_state(bt, BT_STATE_SCANNING, now);
     bt->found_mask = 0;
+    bt->rescan = 0;
     bt->answered = 0;                  /* this scan has not answered yet */
     bt->repeated = 0;
     return command(bt, 'S', out);
@@ -444,11 +499,27 @@ int bt_proto_stop_scan(bt_proto_t *bt, unsigned long now, bt_frame_t *out)
 int bt_proto_connect(bt_proto_t *bt, int device, unsigned long now,
                      bt_frame_t *out)
 {
+    return bt_proto_connect_for(bt, device, 0, now, out);
+}
+
+int bt_proto_scan_left(const bt_proto_t *bt, unsigned long now)
+{
+    unsigned long elapsed = now - bt->state_ms;
+
+    if (bt->state != BT_STATE_SCANNING || elapsed >= BT_SCAN_LIMIT_MS)
+        return 0;
+    return (int)((BT_SCAN_LIMIT_MS - elapsed + 999u) / 1000u);
+}
+
+int bt_proto_connect_for(bt_proto_t *bt, int device, unsigned limit_s,
+                         unsigned long now, bt_frame_t *out)
+{
     if (bt->state != BT_STATE_READY && bt->state != BT_STATE_SCANNING)
         return 0;
     if (device < 0 || device >= bt->count)
         return 0;
     bt->target = (int8_t)device;
+    bt->connect_limit_s = (uint8_t)(limit_s > 250u ? 250u : limit_s);
     memcpy(bt->target_addr, bt->devices[device].addr, BT_ADDR_LEN);
     bt->pairing = BT_PAIR_NONE;
     set_state(bt, BT_STATE_CONNECTING, now);
@@ -550,6 +621,10 @@ int bt_proto_poll(bt_proto_t *bt, unsigned long now, bt_frame_t *out)
             set_state(bt, BT_STATE_READY, now);
             return command(bt, 'P', out);
         }
+        if (bt->rescan && now - bt->last_byte_ms >= BT_RESCAN_GAP_MS) {
+            bt->rescan = 0;
+            return command(bt, 'S', out);
+        }
         if (!bt->answered && !bt->repeated && elapsed >= BT_SCAN_RETRY_MS) {
             bt->repeated = 1;
             return command(bt, 'S', out);
@@ -559,7 +634,11 @@ int bt_proto_poll(bt_proto_t *bt, unsigned long now, bt_frame_t *out)
     case BT_STATE_CONNECTING: {
         unsigned long elapsed = now - bt->state_ms;
 
-        if (elapsed >= BT_CONNECT_LIMIT_MS) {
+        unsigned long limit = bt->connect_limit_s != 0
+                                  ? 1000ul * bt->connect_limit_s
+                                  : (unsigned long)BT_CONNECT_LIMIT_MS;
+
+        if (elapsed >= limit) {
             bt->pairing = BT_PAIR_FAILED;
             set_state(bt, BT_STATE_READY, now);
             return command(bt, 'T', out);
@@ -597,7 +676,7 @@ void bt_proto_power_on(bt_proto_t *bt, unsigned long now)
     /* Keep the remembered devices across an off/on cycle (the module does not
      * report them again until it answers). */
     uint8_t count = bt->count;
-    uint8_t saved = bt->saved_mask;
+    uint16_t saved = bt->saved_mask;
     bt_device_t devices[BT_DEV_MAX];
 
     memcpy(devices, bt->devices, sizeof devices);
@@ -668,7 +747,7 @@ void bt_proto_seed_devices(bt_proto_t *bt, const bt_device_t *devices,
         bt->devices[i] = devices[i];
     bt->count = (uint8_t)count;
     bt->found_mask = 0;
-    bt->saved_mask = (uint8_t)((1u << count) - 1u);
+    bt->saved_mask = (uint16_t)((1u << count) - 1u);
     bt->connected = -1;
     bt->target = -1;
 }
@@ -682,15 +761,8 @@ void bt_proto_remove_device(bt_proto_t *bt, int index)
     for (i = index; i + 1 < bt->count; i++)
         bt->devices[i] = bt->devices[i + 1];
     bt->count--;
-    {
-        uint8_t low = (uint8_t)(bt->found_mask & ((1u << index) - 1u));
-        uint8_t high = (uint8_t)((bt->found_mask >> (index + 1)) << index);
-
-        bt->found_mask = (uint8_t)(low | high);
-        low = (uint8_t)(bt->saved_mask & ((1u << index) - 1u));
-        high = (uint8_t)((bt->saved_mask >> (index + 1)) << index);
-        bt->saved_mask = (uint8_t)(low | high);
-    }
+    bt->found_mask = mask_drop(bt->found_mask, index);
+    bt->saved_mask = mask_drop(bt->saved_mask, index);
     if (bt->connected == index)
         bt->connected = -1;
     else if (bt->connected > index)
@@ -704,7 +776,7 @@ void bt_proto_remove_device(bt_proto_t *bt, int index)
 void bt_proto_mark_saved(bt_proto_t *bt, int index)
 {
     if (bt != 0 && index >= 0 && index < bt->count)
-        bt->saved_mask = (uint8_t)(bt->saved_mask | (1u << index));
+        bt->saved_mask = (uint16_t)(bt->saved_mask | (1u << index));
 }
 
 int bt_proto_is_saved(const bt_proto_t *bt, int index)
@@ -725,16 +797,9 @@ void bt_proto_promote_device(bt_proto_t *bt, int index)
     for (i = index; i > 0; i--)
         bt->devices[i] = bt->devices[i - 1];
     bt->devices[0] = saved;
-    {
-        /* [index][0..index-1][index+1..] — move the chosen bit to 0, shift
-         * the lower ones up, leave the rest where they are. */
-        uint8_t moved = (uint8_t)((bt->saved_mask >> index) & 1u);
-        uint8_t low = (uint8_t)(bt->saved_mask & ((1u << index) - 1u));
-        uint8_t high = (uint8_t)(bt->saved_mask &
-                                 (uint8_t)~((1u << (index + 1)) - 1u));
-
-        bt->saved_mask = (uint8_t)(high | (low << 1) | moved);
-    }
+    /* [index][0..index-1][index+1..]: both flag sets follow the entries. */
+    bt->saved_mask = mask_front(bt->saved_mask, index);
+    bt->found_mask = mask_front(bt->found_mask, index);
 
     if (bt->connected == index)
         bt->connected = 0;

@@ -16,6 +16,12 @@
 #include "../../drivers/bt_hw.h"
 #include "../../player/player.h"
 
+#ifdef BOARD_AP30
+#define TEST_STREAM_ON "\x43\x59\x30\x14"
+#else
+#define TEST_STREAM_ON "\x43\x59\x30\x1E"
+#endif
+
 static int s_failures;
 
 #define TEST(name) printf("== %s ==\n", name)
@@ -189,7 +195,7 @@ static void test_persisted_auto_connect(void)
     s_player_state = PLAYER_PLAYING;
     reset_io();
     bt_link_service(7000);
-    CHECK(sent_has("\x43\x59\x30\x1E", 4), "stream on when playing");
+    CHECK(sent_has(TEST_STREAM_ON, 4), "stream on when playing");
     CHECK_EQI(s_routed, 1, "audio routed to the module");
 
     s_player_state = PLAYER_PAUSED;
@@ -305,6 +311,57 @@ static void test_idle_off_with_display(void)
     CHECK_EQI(s_hw_on, 1, "opening the screen wakes the module");
 }
 
+/* Car: the player sat idle long enough for idle-off; pressing play wakes the
+ * module (reconnects), but long wired playback does not keep waking it. */
+static void test_idle_wake_on_play(void)
+{
+    unsigned long t;
+
+    TEST("bt_link: play wakes an idle-off module, once per press");
+
+    fresh();
+    remove(".work/bt/Internal/.rechord/BT");
+    bt_link_init(0);
+    bt_link_set_enabled(1, 1000);
+    feed("CV1", 1002);
+    bt_link_screen_closed(1000);       /* previous test left it open */
+
+    s_player_state = PLAYER_PLAYING;   /* wired playback across idle-off */
+    t = 1000 + BT_IDLE_OFF_MS + 1;
+    bt_link_service(t);
+    CHECK_EQI(s_hw_on, 0, "idle off while nothing connects");
+    bt_link_service(t + 100);
+    CHECK_EQI(s_hw_on, 0, "still playing: no wake loop");
+
+    s_player_state = PLAYER_PAUSED;
+    bt_link_service(t + 200);
+    CHECK_EQI(s_hw_on, 0, "pause keeps it asleep");
+    s_player_state = PLAYER_PLAYING;
+    bt_link_service(t + 300);
+    CHECK_EQI(s_hw_on, 1, "a fresh play wakes the module");
+    s_player_state = PLAYER_STOPPED;
+}
+
+/* A link first reported without its device (car connecting by itself): the
+ * later status that names it saves the device. */
+static void test_late_identified_link(void)
+{
+    TEST("bt_link: a link named only by the later status is saved");
+
+    fresh();
+    remove(".work/bt/Internal/.rechord/BT");
+    bt_link_init(0);
+    bt_link_set_enabled(1, 1000);
+    feed("CV1", 1002);
+    feed("CHOK", 2000);                /* connected, no device known yet */
+    CHECK_EQI(bt_link_state()->state, BT_STATE_CONNECTED, "link up");
+    CHECK_EQI(bt_link_state()->connected, -1, "device not known yet");
+    feed("CQO14\x01\x02\x03\x04\x05\x06" "MyCar Audio", 3000);
+    CHECK(bt_link_state()->connected >= 0, "status names the device");
+    CHECK(bt_proto_is_saved(bt_link_state(), bt_link_state()->connected),
+          "car saved for auto-connect");
+}
+
 
 static void seed_two(void)
 {
@@ -345,6 +402,85 @@ static void test_forget_drops_attempt_and_relents(void)
     CHECK(sent_has("CL06", 4), "auto-connect to the remaining device");
 }
 
+/* Car + earbuds saved: each is tried in turn (not only the most recent), an
+ * automatic attempt gives up after 20 s, and a search cancels an attempt in
+ * flight instead of being refused. */
+static void test_round_robin_and_scan(void)
+{
+    static const char car[] = "\x11\x22\x33\x44\x55\x66";
+    static const char buds[] = "\xAA\xBB\xCC\xDD\xEE\xFF";
+    bt_store_t st;
+
+    fresh();
+    memset(&st, 0, sizeof st);
+    st.on = 1;
+    st.count = 2;
+    memcpy(st.devices[0].addr, buds, 6);
+    strcpy(st.devices[0].name, "Buds");
+    memcpy(st.devices[1].addr, car, 6);
+    strcpy(st.devices[1].name, "Car");
+    CHECK_EQI(bt_store_save(&st), 0, "store saved");
+    bt_link_init(0);
+    feed("CV1", 100);
+
+    reset_io();
+    bt_link_service(6000);
+    CHECK(sent_has("CL06", 4) && sent_has(buds, 6), "first try: most recent");
+    reset_io();
+    bt_link_service(6000 + 20001);
+    CHECK(sent_has("CT00", 4), "auto attempt gives up after 20 s");
+    CHECK(sent_has("CL06", 4) && sent_has(car, 6), "next try: the car");
+    CHECK_EQI(bt_link_state()->state, BT_STATE_CONNECTING, "connecting");
+
+    /* Search while that attempt runs: CT00 now, CS00 after the gap. */
+    reset_io();
+    bt_link_scan(32000);
+    CHECK(sent_has("CT00", 4), "scan cancels the attempt");
+    CHECK(!sent_has("CS00", 4), "search waits for the gap");
+    reset_io();
+    bt_link_service(32900);
+    CHECK(sent_has("CS00", 4), "search sent");
+    CHECK_EQI(bt_link_state()->state, BT_STATE_SCANNING, "scanning");
+    reset_io();
+    feed("CSEN", 45000);
+    bt_link_service(45600);
+    CHECK(sent_has("CS00", 4), "search continues after CSEN");
+    CHECK(!sent_has("CL06", 4), "no auto-connect during the search");
+    bt_link_stop_scan(50000);
+    reset_io();
+    bt_link_service(50000 + 5001);
+    CHECK(sent_has("CL06", 4), "auto-connect resumes after the search");
+}
+
+/* A slow pairing (CLOK after 8 s) must not be interrupted by auto-connect
+ * before the link report (CQO) arrives (device test v58). */
+static void test_slow_pairing_not_interrupted(void)
+{
+    static const char buds[] = "\xAA\xBB\xCC\xDD\xEE\xFF";
+    bt_store_t st;
+
+    fresh();
+    memset(&st, 0, sizeof st);
+    st.on = 1;
+    st.count = 1;
+    memcpy(st.devices[0].addr, buds, 6);
+    strcpy(st.devices[0].name, "Buds");
+    CHECK_EQI(bt_store_save(&st), 0, "store saved");
+    bt_link_init(0);
+    feed("CV1", 100);
+    reset_io();
+    bt_link_service(6000);
+    CHECK(sent_has("CL06", 4), "auto-connect sent");
+    reset_io();
+    inject("CLOK"); bt_link_service(14000);
+    bt_link_service(14003);
+    bt_link_service(14100);
+    bt_link_service(16000);
+    CHECK(!sent_has("CL06", 4), "no new CL06 while the link comes up");
+    feed("CQO10\xAA\xBB\xCC\xDD\xEE\xFF" "Buds", 16500);
+    CHECK_EQI(bt_link_state()->state, BT_STATE_CONNECTED, "link came up");
+}
+
 int main(void)
 {
     mkdir(".work", 0777);
@@ -365,6 +501,12 @@ int main(void)
     test_idle_off_with_display();
     TEST("bt_link: forget drops an attempt in flight");
     test_forget_drops_attempt_and_relents();
+    TEST("bt_link: car + earbuds round robin, search cancels attempt");
+    test_round_robin_and_scan();
+    TEST("bt_link: slow pairing is not interrupted");
+    test_slow_pairing_not_interrupted();
+    test_idle_wake_on_play();
+    test_late_identified_link();
 
     if (s_failures == 0) {
         printf("test_bt_link: OK\n");

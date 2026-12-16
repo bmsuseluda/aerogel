@@ -90,6 +90,15 @@ static int is_boot(const uint8_t *b)
            (memcmp(b + 3, "EXFAT   ", 8) == 0 || le16(b + 0x0B) == 512u);
 }
 
+/* Resume point of the last directory listing: the next index and the cursor
+ * just past it. A walk that lists a folder entry by entry (the index scan)
+ * then reads the folder once instead of once per entry: a Games folder of
+ * thousands of ROMs took minutes and looked hung (field report). Any write
+ * or (un)mount drops it, since a created or removed entry shifts indices. */
+static const vol_t *s_lc_v;
+static uint32_t s_lc_clus, s_lc_next;
+static cur_t s_lc_d;
+
 int fs_target_mount(int idx, const char *name, fs_block_read_t rd, uint32_t base)
 {
     vol_t *v;
@@ -102,6 +111,7 @@ int fs_target_mount(int idx, const char *name, fs_block_read_t rd, uint32_t base
     v->rd = rd;
     v->base = base;
     s_sec_vol = NULL;
+    s_lc_v = NULL;
     if (!(b = sector(v, 0)))
         return FS_ERR_IO;
     if (!is_boot(b)) {
@@ -160,6 +170,7 @@ void fs_target_unmount(int idx)
                 s_files[i].used = 0;
         s_vol[idx].type = 0;
         s_sec_vol = NULL;
+        s_lc_v = NULL;
     }
 }
 
@@ -535,9 +546,17 @@ static int list_dir_body(const char *path, uint32_t index, fs_dirent_t *out,
             total++;
         }
     } else {
+        uint32_t dclus = s_ent.clus;
+
         if (!s_ent.is_dir)
             return FS_ERR_OPEN;
         cur_init(&d, v, &s_ent);
+        /* no total wanted: resume where the last such call stopped */
+        if (!out_total && index != 0u && index == s_lc_next &&
+            s_lc_v == v && s_lc_clus == dclus) {
+            d = s_lc_d;
+            total = index;
+        }
         while (dir_read(&d, &s_ent) == 1) {
             if (total >= index && count < max && out) {
                 memcpy(out[count].name, s_ent.name, FS_NAME_MAX);
@@ -548,6 +567,13 @@ static int list_dir_body(const char *path, uint32_t index, fs_dirent_t *out,
             }
             total++;
             pump_dir();
+            if (!out_total && count == max && total > index) {
+                s_lc_v = v;             /* stop early, remember the spot */
+                s_lc_clus = dclus;
+                s_lc_next = total;
+                s_lc_d = d;
+                break;
+            }
         }
     }
     if (out_count) *out_count = count;
@@ -780,6 +806,7 @@ static int sec_write(const vol_t *v, uint32_t lba, const uint32_t *buf)
     if (v->wr(v->base + lba, 1u, buf) != 0)
         return FS_ERR_IO;
     s_sec_vol = 0;                   /* the cached sector is stale now */
+    s_lc_v = NULL;                   /* and a listing may have changed */
     return FS_OK;
 }
 
@@ -1497,6 +1524,7 @@ static int ex_zero_clus(const vol_t *v, uint32_t c)
             return FS_ERR_IO;
     }
     s_sec_vol = 0;
+    s_lc_v = NULL;
     return FS_OK;
 }
 

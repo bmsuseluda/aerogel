@@ -10,6 +10,7 @@
 #define RECHORD_SERVICES_BT_LINK_H
 
 #include "bt_proto.h"
+#include "bt_apx.h"
 
 #define BT_IDLE_OFF_MS 300000UL   /* 5 minutes off after a disconnect */
 #define BT_RETRY_MS     5000UL    /* reconnect attempt spacing        */
@@ -32,7 +33,11 @@ void bt_link_screen_closed(unsigned long now);
  * dark even while that screen is the top of the stack). */
 void bt_link_set_display(int on, unsigned long now);
 
+/* Search for devices (up to a minute). An automatic reconnect attempt in
+ * progress is cancelled first, and auto-connect holds off while the search
+ * window is open, so the search always starts. */
 void bt_link_scan(unsigned long now);
+void bt_link_stop_scan(unsigned long now);
 void bt_link_connect(int device, unsigned long now);
 void bt_link_disconnect(unsigned long now);
 void bt_link_forget(int device, unsigned long now);

@@ -17,10 +17,12 @@
 #include "library_extras.h"
 
 #define MQ_CELL 24u
+#define MQ_CELL_WIDE 48u                 /* an artist's albums: few, longer */
 #define MQ_UNDEFINED "Undefined"
 
 /* Scratch views (the region is reinterpreted, never copied). */
-static char    *s_cells;                 /* names mode: count * MQ_CELL */
+static char    *s_cells;                 /* names mode: count * s_cell */
+static unsigned s_cell = MQ_CELL;        /* bytes per name in this list */
 static uint16_t *s_idx;                  /* filter mode: record indices */
 static unsigned s_cap;                   /* capacity in the current mode */
 static unsigned s_count;
@@ -39,6 +41,9 @@ typedef struct {
 static mq_key_t *s_key;
 
 #define MQ_PUMP_EVERY 32u
+
+static int  s_and_cat = -1;              /* mq_set_and(): extra condition */
+static char s_and_val[MQ_CELL];
 
 void mq_set_pump(void (*fn)(void))
 {
@@ -191,6 +196,32 @@ static const char *rec_value(const media_rec_t *rec, int cat, char *buf,
 }
 
 /* "Undefined" first, then case-insensitive so the letters group (BRNOMT-92). */
+/* v equals a name from the list: names are cut to MQ_CELL - 1 bytes, so a
+ * name that long matches any value it is the start of. */
+static int val_eq(const char *v, const char *name)
+{
+    size_t n = strlen(name);
+
+    return n >= MQ_CELL - 1u ? strncmp(v, name, n) == 0 : strcmp(v, name) == 0;
+}
+
+void mq_set_and(int cat, const char *value)
+{
+    s_and_cat = value != 0 ? cat : -1;
+    if (value != 0)
+        snprintf(s_and_val, sizeof s_and_val, "%s", value);
+}
+
+/* 1 when rec passes the mq_set_and() condition (or there is none). */
+static int and_ok(const media_rec_t *rec)
+{
+    char ybuf[8];
+
+    if (s_and_cat < 0)
+        return 1;
+    return val_eq(rec_value(rec, s_and_cat, ybuf, sizeof ybuf), s_and_val);
+}
+
 static int name_cmp(const char *a, const char *b)
 {
     int ua = strcmp(a, MQ_UNDEFINED) == 0;
@@ -208,15 +239,15 @@ static void sort_names(void)
     unsigned i, j;
 
     for (i = 1; i < s_count; i++) {
-        char tmp[MQ_CELL];
+        char tmp[MQ_CELL_WIDE];
 
-        memcpy(tmp, s_cells + i * MQ_CELL, MQ_CELL);
+        memcpy(tmp, s_cells + i * s_cell, s_cell);
         j = i;
-        while (j > 0 && name_cmp(s_cells + (j - 1) * MQ_CELL, tmp) > 0) {
-            memcpy(s_cells + j * MQ_CELL, s_cells + (j - 1) * MQ_CELL, MQ_CELL);
+        while (j > 0 && name_cmp(s_cells + (j - 1) * s_cell, tmp) > 0) {
+            memcpy(s_cells + j * s_cell, s_cells + (j - 1) * s_cell, s_cell);
             j--;
         }
-        memcpy(s_cells + j * MQ_CELL, tmp, MQ_CELL);
+        memcpy(s_cells + j * s_cell, tmp, s_cell);
     }
 }
 
@@ -235,7 +266,8 @@ int mq_names_init(int cat)
         mq_done();
         return FS_ERR_OPEN;
     }
-    s_cap = SCRATCH_BYTES / MQ_CELL;
+    s_cell = s_and_cat >= 0 ? MQ_CELL_WIDE : MQ_CELL;
+    s_cap = SCRATCH_BYTES / s_cell;
     s_count = 0;
     s_truncated = 0;
     total = media_db_count();
@@ -249,26 +281,35 @@ int mq_names_init(int cat)
             break;
         if (s_pump != 0 && (i & (MQ_PUMP_EVERY - 1u)) == 0u)
             s_pump();                  /* keep the PCM ring fed during scan */
+        if (!and_ok(&rec))
+            continue;
         v = rec_value(&rec, cat, ybuf, sizeof ybuf);
-        for (k = 0; k < s_count; k++)
-            if (strcmp(s_cells + k * MQ_CELL, v) == 0)
+        /* cells hold the name cut to s_cell - 1 bytes: compare like that,
+         * or every record of a long name added another copy */
+        for (k = 0; k < s_count; k++) {
+            const char *c = s_cells + k * s_cell;
+            size_t cl = strlen(c);
+
+            if (strncmp(c, v, cl) == 0 && (v[cl] == '\0' || cl == s_cell - 1u))
                 break;
+        }
         if (k < s_count)
             continue;                  /* already have it */
         if (s_count >= s_cap) {
             s_truncated = 1;
             break;
         }
-        memset(s_cells + s_count * MQ_CELL, 0, MQ_CELL);
+        memset(s_cells + s_count * s_cell, 0, s_cell);
         {
             size_t n = strlen(v);
 
-            if (n > MQ_CELL - 1u)
-                n = MQ_CELL - 1u;
-            memcpy(s_cells + s_count * MQ_CELL, v, n);
+            if (n > s_cell - 1u)
+                n = s_cell - 1u;
+            memcpy(s_cells + s_count * s_cell, v, n);
         }
         s_count++;
     }
+    s_and_cat = -1;                    /* mq_set_and(): this call only */
     sort_names();
     return 0;
 }
@@ -282,7 +323,7 @@ const char *mq_names_get(unsigned i)
 {
     if (s_cells == 0 || i >= s_count)
         return 0;
-    return s_cells + i * MQ_CELL;
+    return s_cells + i * s_cell;
 }
 
 int mq_filter_init_start(int cat, const char *value, const char *target,
@@ -323,9 +364,9 @@ int mq_filter_init_start(int cat, const char *value, const char *target,
         } else {
             const char *v = rec_value(&rec, cat, ybuf, sizeof ybuf);
 
-            match = strcmp(v, value) == 0;
+            match = val_eq(v, value);
         }
-        if (!match)
+        if (!match || !and_ok(&rec))
             continue;
         if (s_count >= s_cap) {
             s_truncated = 1;
@@ -341,6 +382,7 @@ int mq_filter_init_start(int cat, const char *value, const char *target,
                    (value == 0) ? rec.title : rec.album);
         s_count++;
     }
+    s_and_cat = -1;                    /* mq_set_and(): this call only */
     mq_sort_items();
 
     if (start_out != 0 && have_match) {

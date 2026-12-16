@@ -12,7 +12,7 @@
 #include "bt_store.h"
 #include "fs.h"
 
-#define BT_TEXT_MAX 384
+#define BT_TEXT_MAX 512   /* 8 devices x 47 + header */
 
 void bt_store_default(bt_store_t *st)
 {

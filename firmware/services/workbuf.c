@@ -19,6 +19,9 @@ static unsigned s_owner;
  * overlays are linked to run here (player/ovl_abi.h OVL_BASE). */
 static unsigned char s_buf[WORKBUF_BYTES]
     __attribute__((aligned(8), section(".workbuf")));
+#elif defined(BOARD_AP30) && defined(RECHORD_AP_METADATA_ONLY)
+unsigned char workbuf_region[WORKBUF_BYTES] __attribute__((aligned(8)));
+#define s_buf workbuf_region          /* jpeg_small.c addresses the top half */
 #else
 static unsigned char s_buf[WORKBUF_BYTES] __attribute__((aligned(8)));
 #endif
@@ -49,3 +52,8 @@ void *workbuf_for(unsigned owner)
         return NULL;
     return s_buf;
 }
+
+#if defined(BOARD_AP30) && defined(RECHORD_AP_METADATA_ONLY)
+_Static_assert(2560u + 8u + 1152u * 2u * 2u <= WORKBUF_UPPER_OFF,
+               "MP3 probe window reaches the upper half (jpeg state)");
+#endif

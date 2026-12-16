@@ -121,12 +121,13 @@ SECTIONS
         *theme_pkg.o(.text* .rodata*)
         *usb_dac_rknanoc.o(.text* .rodata*)   /* polled UAC2 DAC */
         *art_embed.o(.text* .rodata*)         /* cover art (embedded / folder) */
-        *jpeg_small.o(.text* .rodata*)
+        *font12.o(.text* .rodata*)            /* 12 px font (v70: jpeg_small moved to the apx) */
         /* m4a.o / ogg.o (MP4 / Ogg probes) live in FW_CODE: room for game_ap */
         *mp4_lite.o(.text* .rodata*)
         *apx.o(.text* .rodata*)               /* aerogel.apx loader */
         *bt_proto.o(.text* .rodata*)          /* Bluetooth frames (core) */
         *bt_gate.o(.text* .rodata*)           /* Bluetooth gate to aerogel.apx */
+        *crash_record.o(.text* .rodata*)      /* crash text (cold; v67 room for ID3v2.2) */
         . = ALIGN(4);
     } > FW_CODE2
 
@@ -144,6 +145,7 @@ SECTIONS
         *bt_store.o(.text* .rodata* .data*)
         *bt_hw.o(.text* .rodata* .data*)
         *bluetooth_screen.o(.text* .rodata* .data*)
+        *jpeg_small.o(.text* .rodata* .data*) /* cover JPEGs; art_embed checks apx_ok() */
         . = ALIGN(4);
         _apx_load_end = .;
     } > FW_EXT

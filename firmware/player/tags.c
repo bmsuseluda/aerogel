@@ -532,10 +532,10 @@ int tags_read_id3v2_at(codec_io_t *io, long base, codec_meta_t *meta,
         return 0;
     if (hdr[0] != 'I' || hdr[1] != 'D' || hdr[2] != '3')
         return 0;
-    /* v2.2 frame headers are 6 bytes with 3-char IDs; unsynchronised tags
-     * rewrite every byte 0xFF. Both are reported as "no tags" rather than
-     * walked with the v2.3/2.4 layout. */
-    if (hdr[3] != 3 && hdr[3] != 4)
+    /* v2.2 (iTunes, old taggers) has 6-byte frame headers with 3-char IDs,
+     * mapped to their v2.3 names below; unsynchronised tags rewrite every
+     * byte 0xFF and are reported as "no tags". */
+    if (hdr[3] < 2 || hdr[3] > 4)
         return 0;
     if (hdr[5] & 0xC0)                  /* unsync (0x80) / extended header */
         return 0;
@@ -551,7 +551,7 @@ int tags_read_id3v2_at(codec_io_t *io, long base, codec_meta_t *meta,
     for (pos = base + 10; pos + 10 <= (long)tag_end; ) {
         unsigned char fh[10];
         unsigned long fsize;
-        long body;
+        long body, hl = (ver == 2) ? 6 : 10;
 
         if (cio_seek(io, pos) != pos)
             break;
@@ -559,15 +559,32 @@ int tags_read_id3v2_at(codec_io_t *io, long base, codec_meta_t *meta,
             break;
         if (fh[0] == '\0')
             break;                      /* padding: end of the frames */
-        fsize = (ver == 4) ? synchsafe(&fh[4]) : read_u32_be(&fh[4]);
-        if ((long)fsize > (long)tag_end - (pos + 10))
+        if (ver == 2) {
+            /* "TT2" + 24-bit size -> "TIT2", flags 0 */
+            static const char k22[][7] = {
+                "TT2IT2", "TP1PE1", "TALALB", "TCOCON", "TRKRCK",
+                "TYEYER", "TP2PE2", "TCMCOM", "TPBPUB", "TXXXXX"
+            };
+            unsigned k;
+
+            fsize = ((unsigned long)fh[3] << 16) | ((unsigned long)fh[4] << 8) | fh[5];
+            fh[3] = fh[8] = fh[9] = 0;
+            for (k = 0; k < sizeof k22 / sizeof k22[0]; k++)
+                if (memcmp(fh, k22[k], 3) == 0) {
+                    memcpy(fh + 1, k22[k] + 3, 3);
+                    break;
+                }
+        } else {
+            fsize = (ver == 4) ? synchsafe(&fh[4]) : read_u32_be(&fh[4]);
+        }
+        if ((long)fsize > (long)tag_end - (pos + hl))
             break;                      /* frame runs past the tag */
-        body = pos + 10;
+        body = pos + hl;
 
         /* Frame modifiers (v2.3 fh[8], v2.4 fh[9]: compression, encryption,
          * grouping, unsync, data-length indicator) change the body layout. */
         if ((ver == 3 && fh[8] != 0) || (ver == 4 && fh[9] != 0)) {
-            pos += 10 + (long)fsize;
+            pos += hl + (long)fsize;
             continue;
         }
 
@@ -576,7 +593,7 @@ int tags_read_id3v2_at(codec_io_t *io, long base, codec_meta_t *meta,
         else if (meta != 0 && fh[0] == 'T')
             flags |= id3_text(io, fh, body, fsize, meta);
 
-        pos += 10 + (long)fsize;
+        pos += hl + (long)fsize;
     }
     return flags;
 }

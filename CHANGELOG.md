@@ -1,5 +1,35 @@
 # Aerogel changelog
 
+## v1.2.1 (test release), 2026-12-16
+
+A test release: please report anything that is off. Update the same way as
+v1.2.0 (**1. Install or update Aerogel**, then **Set up the SD card**). After
+updating, run **Settings → System → Rebuild index** once so older MP3s get
+their tags.
+
+### Fixed
+
+- **Older MP3s no longer show "Undefined" album and artist.** Files tagged
+  with ID3v2.2 (common in older rips) are now read. Run Rebuild index once.
+- **Hebrew text shows** in file, folder and tag names, right to left, instead
+  of `?`. The letters come with the updated `FONT12.BIN` from **Set up the SD
+  card**.
+- **Bluetooth: the volume wheel works in Louder.** Louder used to send a
+  fixed full level; now both levels follow the wheel, Louder higher at every
+  position.
+- **Adding to a playlist copied from a PC** no longer fails when the file has
+  to grow (exFAT cards).
+- When an index update fails, the screen shows an error code and the log
+  (`.rechord/LOG`) records it, so reports can say what went wrong.
+
+### Known issues
+
+- Album art is JPEG only: embedded PNG covers do not show. Use a JPEG cover
+  or a `cover.jpg` in the album folder.
+- Pairing a new Bluetooth device works most reliably if you turn Bluetooth
+  off, put the device in pairing mode, wait about 10 s, turn Bluetooth on and
+  search.
+
 ## v1.2.0, 2026-12-16
 
 Update with the installer: **1. Install or update Aerogel**, then let it

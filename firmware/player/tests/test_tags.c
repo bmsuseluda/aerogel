@@ -394,6 +394,36 @@ static int test_vorbis_no_vendor(void)
     return failures ? -1 : 0;
 }
 
+/* ID3v2.2 (iTunes and older taggers): 3-char IDs, 24-bit sizes, no flags. */
+static int test_id3v22(void)
+{
+    static const unsigned char tag[] = {
+        'I', 'D', '3', 2, 0, 0, 0, 0, 0, 44,
+        'T', 'T', '2', 0, 0, 6, 0, 'T', 'i', 't', 'l', 'e',
+        'T', 'P', '1', 0, 0, 4, 0, 'B', 'a', 'n',
+        'T', 'A', 'L', 0, 0, 4, 0, 'A', 'l', 'b',
+        'T', 'E', 'N', 0, 0, 2, 0, 'x',
+        0, 0, 0, 0
+    };
+    codec_io_t *io;
+    codec_meta_t meta;
+    int rc;
+
+    if (write_blob("/tmp/rechord_tags_v22.bin", tag, (long)sizeof tag) != 0)
+        return -1;
+    io = cio_open("/tmp/rechord_tags_v22.bin");
+    if (!io)
+        return -1;
+    memset(&meta, 0, sizeof meta);
+    rc = tags_read_id3v2(io, &meta, 0);
+    cio_close(io);
+    CHECK(rc != 0, "id3v2.2: tag found");
+    CHECK(strcmp(meta.title, "Title") == 0, "id3v2.2: TT2 -> title");
+    CHECK(strcmp(meta.artist, "Ban") == 0, "id3v2.2: TP1 -> artist");
+    CHECK(strcmp(meta.album, "Alb") == 0, "id3v2.2: TAL -> album");
+    return 0;
+}
+
 static int test_no_tags(void)
 {
     unsigned char blob[16];
@@ -512,6 +542,7 @@ int main(void)
     if (test_encoding_sanitize() != 0) failed++;
     if (test_vorbis_comments() != 0) failed++;
     if (test_vorbis_no_vendor() != 0) failed++;
+    if (test_id3v22() != 0) failed++;
     if (test_no_tags() != 0) failed++;
     return failed;
 }

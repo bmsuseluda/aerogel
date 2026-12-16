@@ -98,9 +98,9 @@ Aerogel sends audio to Bluetooth headphones, speakers and car stereos (SBC).
 - After 5 minutes with nothing connected the Bluetooth module switches off
   to save power. Pressing play switches it back on, so getting into the car
   and pressing play reconnects.
-- **Settings → Playback → Bluetooth level**: **Standard** follows the volume
-  wheel; **Louder** sends full line level for car stereos and speakers that
-  are too quiet. Start low and turn up.
+- **Settings → Playback → Bluetooth level**: both follow the volume wheel.
+  **Louder** sends a higher level at every wheel position, for car stereos
+  and speakers that are too quiet. Start low and turn up.
 - Play / pause and next / previous on the headphones or car control the
   player.
 - Wired output is muted while Bluetooth audio plays.

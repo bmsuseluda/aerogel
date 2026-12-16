@@ -310,10 +310,10 @@ static void index_run(const char *title, int full, int wait)
     } else {
         /* The code says where it stopped: -1 begin (scratch/slot), -2 open,
          * -3 io, -4 unsupported; MEDIA_SCAN_ABORTED is its own value. */
-        snprintf(b, sizeof b, r == MEDIA_SCAN_ABORTED ? "aborted" : "failed %d", r);
         log_printf("index: %s rc %d (previous index kept)",
                    full ? "rebuild" : "update", r);
-        snprintf(b, sizeof b, r == MEDIA_SCAN_ABORTED ? "aborted" : "failed");
+        /* the code on screen too: a photo of it is often the whole report */
+        snprintf(b, sizeof b, r == MEDIA_SCAN_ABORTED ? "aborted" : "failed (%d)", r);
         line(1, b);
         snprintf(b, sizeof b, "previous index kept");
     }
@@ -330,6 +330,7 @@ static void index_run(const char *title, int full, int wait)
     /* A rebuild runs ~1 min: that is not idle time (field report: the
      * screen timed out the moment the result was dismissed). */
     s_idle_ms = s_input_ms = (unsigned)ap_ms();
+    (void)log_flush("index");   /* the result reaches /.rechord/LOG now */
 }
 
 static void index_update_run(void)  { index_run("Update index", 0, 1); }

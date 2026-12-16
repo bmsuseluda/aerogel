@@ -123,9 +123,10 @@ static uint8_t ao_user_atten(void)
     /* AP30: the module's analogue input wants line level (device tests
      * v59-v61: -29 dB and below inaudible, -10 dB barely loud enough).
      * Standard divides the attenuation by 3 (wheel -30 dB plays at -10 dB);
-     * Louder is fixed 0 dB line level, volume set on the car/earphones. */
+     * Louder by 4 (wheel -40 dB plays at -10 dB). Louder used to be a fixed
+     * 0 dB, which left the wheel dead (user report, v1.2.0). */
     if (s_bt_routed)
-        code = s_bt_louder ? 0 : code / 3;
+        code = s_bt_louder ? code / 4 : code / 3;
 #else
     if (!s_bt_louder && s_bt_routed)
         code += AO_BT_STANDARD_EXTRA_CODES;

@@ -1840,8 +1840,19 @@ int fs_target_file_append(const char *path, const void *data, uint32_t len)
         owned = ex_owned(v, &e, &tail);
         need_cl = (end + cl - 1u) / cl;
         if (need_cl > owned) {
-            if (run)
-                return FS_ERR_UNSUPPORTED;   /* a run is not grown */
+            if (run) {
+                /* A NoFatChain run (how Windows writes files) cannot grow in
+                 * place: chain its clusters in the FAT first, then grow it
+                 * like any chain. Refusing failed every index update once
+                 * the index outgrew a slot the PC had written (field report:
+                 * "failed, previous index kept"). */
+                for (c = head; c < tail; c++)
+                    if (ex_fat_set(v, c, c + 1u) != FS_OK)
+                        return FS_ERR_IO;
+                if (ex_fat_set(v, tail, 0xFFFFFFFFu) != FS_OK)
+                    return FS_ERR_IO;
+                run = 0;
+            }
             if (ex_grow((vol_t *)v, need_cl - owned, &head, &tail) != FS_OK)
                 return FS_ERR_IO;
             owned = need_cl;

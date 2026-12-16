@@ -115,6 +115,48 @@ static const f12_ent_t k_bolt = {
       0x3000, 0x6000, 0xC000, 0x8000, 0x0000, 0x0000 }
 };
 
+/* Hebrew vowel points / cantillation the font leaves out: drawn as nothing
+ * (not '?'), and font_cells() counts them as zero width. */
+int font12_skip(uint32_t cp)
+{
+    return cp - 0x0591u <= 0x36u && glyph(cp)->adv == 0;
+}
+
+/* Hebrew letters (and the presentation forms) run right to left. */
+static int is_rtl(uint32_t cp)
+{
+    return (cp >= 0x05BEu && cp <= 0x05F4u) || (cp >= 0xFB1Du && cp <= 0xFB4Fu);
+}
+
+/* One glyph at pen; returns its advance, 0 = font unreadable. */
+static int put(const font_surface_t *dst, int pen, int y, uint32_t cp,
+               uint16_t fg, uint16_t bg)
+{
+    const f12_ent_t *g = cp == 0x26A1u ? &k_bolt : glyph(cp);
+    int r, c;
+
+    if (g->adv == 0)
+        g = glyph('?');
+    if (g->adv != 0 && pen < dst->w && pen + g->adv > 0) {
+        for (r = 0; r < F12_H; r++) {
+            int py = y + r;
+            uint16_t bits = g->rows[r];
+            uint16_t *row;
+
+            if (py < 0 || py >= dst->h)
+                continue;
+            row = dst->fb + py * dst->pitch_px;
+            for (c = 0; c < g->adv; c++) {
+                int px = pen + c;
+
+                if (px >= 0 && px < dst->w)
+                    row[px] = (bits & (0x8000u >> c)) ? fg : bg;
+            }
+        }
+    }
+    return g->adv;
+}
+
 void font12_draw_text(const font_surface_t *dst, int x, int y,
                       const char *s, uint16_t fg, uint16_t bg)
 {
@@ -122,37 +164,42 @@ void font12_draw_text(const font_surface_t *dst, int x, int y,
 
     if (dst == 0 || dst->fb == 0 || s == 0)
         return;
-    while (*s != '\0') {
+    while (*s != '\0' && pen < dst->w) {
         uint32_t cp = font_utf8_next(&s);
-        const f12_ent_t *g;
-        int r, c;
+        int a;
 
-        if (cp == 0xFFFFFFFFu)
-            continue;                    /* broken sequence: nothing   */
-        g = cp == 0x26A1u ? &k_bolt : glyph(cp);
-        if (g->adv == 0)
-            g = glyph('?');
-        if (g->adv == 0)
-            break;                       /* font unreadable            */
-        if (pen < dst->w && pen + g->adv > 0) {
-            for (r = 0; r < F12_H; r++) {
-                int py = y + r;
-                uint16_t bits = g->rows[r];
-                uint16_t *row;
+        if (cp == 0xFFFFFFFFu || font12_skip(cp))
+            continue;                    /* broken sequence / a point  */
+        if (is_rtl(cp)) {
+            /* A Hebrew run (letters plus the spaces and punctuation between
+             * them) is stored first-letter-first: draw it reversed. */
+            uint16_t run[48];
+            const char *q = s, *end = s;
+            int n = 1, keep = 1;
 
-                if (py < 0 || py >= dst->h)
+            run[0] = (uint16_t)cp;
+            while (*q != '\0' && n < 48) {
+                uint32_t c = font_utf8_next(&q);
+
+                if (font12_skip(c))
                     continue;
-                row = dst->fb + py * dst->pitch_px;
-                for (c = 0; c < g->adv; c++) {
-                    int px = pen + c;
-
-                    if (px >= 0 && px < dst->w)
-                        row[px] = (bits & (0x8000u >> c)) ? fg : bg;
+                if (c == 0xFFFFFFFFu || (c >= 0x80u && !is_rtl(c)) ||
+                    (c < 0x80u && ((c | 32u) - 'a' < 26u || c - '0' < 10u)))
+                    break;
+                run[n++] = (uint16_t)c;
+                if (is_rtl(c)) {
+                    keep = n;
+                    end = q;
                 }
             }
+            s = end;                     /* trailing neutrals stay LTR */
+            while (keep-- > 0)
+                pen += put(dst, pen, y, run[keep], fg, bg);
+            continue;
         }
-        pen += g->adv;
-        if (pen >= dst->w)
-            break;
+        a = put(dst, pen, y, cp, fg, bg);
+        if (a == 0)
+            break;                       /* font unreadable            */
+        pen += a;
     }
 }

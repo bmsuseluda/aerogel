@@ -22,6 +22,7 @@ void font12_disable(void);
 
 /* Advance of one code point in px (0 = not in the font). */
 int  font12_advance(uint32_t cp);
+int  font12_skip(uint32_t cp);      /* Hebrew point the font lacks: zero width */
 
 void font12_draw_text(const font_surface_t *dst, int x, int y,
                       const char *s, uint16_t fg, uint16_t bg);

@@ -12,6 +12,12 @@
 #include "art_embed.h"
 #include "fs.h"
 #include "jpeg_small.h"
+#ifdef BOARD_AP30
+#include "../startup/apx.h"     /* AP30: the JPEG decoder runs from aerogel.apx */
+#define ART_JPG_READY() apx_ok()
+#else
+#define ART_JPG_READY() 1
+#endif
 
 static uint16_t s_img[ART_EMBED_SIDE * ART_EMBED_SIDE];
 static int s_ok;
@@ -251,7 +257,7 @@ static int decode_from(fs_file_t *f, uint32_t off, uint32_t len)
     src_t s;
     int rc = JPG_ERR_DATA;
 
-    if (fs_seek(f, (long)off) == (long)off) {
+    if (ART_JPG_READY() && fs_seek(f, (long)off) == (long)off) {
         s.f = f;
         s.pos = off;
         s.left = len;

@@ -1,0 +1,7 @@
+FONT12.BIN: Hebrew glyphs
+
+The Hebrew letters in FONT12.BIN (U+05BE..U+05F4, U+FB1D..U+FB4F) come from
+the X11 misc-fixed 6x12 font (Markus Kuhn's ucs-fonts, 6x12.bdf), which is in
+the public domain: "Public domain terminal emulator font. Share and enjoy."
+They were added with ap30/tools/font12_merge.py. Every other glyph is from
+Fusion Pixel 12px (SIL Open Font License, see FONT12-OFL.txt).

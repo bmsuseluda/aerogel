@@ -108,6 +108,8 @@ static int cp_cells(uint32_t cp)
         return 0;
     if (!g_font12)
         return 1;
+    if (font12_skip(cp))
+        return 0;                       /* a Hebrew point: not drawn */
     a = font12_advance(cp);
     if (a == 0)
         a = font12_advance('?');

@@ -99,6 +99,16 @@ static const vol_t *s_lc_v;
 static uint32_t s_lc_clus, s_lc_next;
 static cur_t s_lc_d;
 
+/* Diagnostics (field report: index commit -3, walk ending at 68 files):
+ * where the last write path failed, why the last directory read ended
+ * ('Z' end marker, 'C' chain end, 'L' run end, 'R' read error, 'F' fixed
+ * root end, 'N' entry set cut short) and the raw FAT value of the last
+ * chain step. */
+int fs_target_err;
+char fs_target_dir_end;
+uint32_t fs_target_fat_raw;
+#define FERR(c) (fs_target_err = (c), FS_ERR_IO)
+
 int fs_target_mount(int idx, const char *name, fs_block_read_t rd, uint32_t base)
 {
     vol_t *v;
@@ -162,6 +172,18 @@ int fs_target_mount(int idx, const char *name, fs_block_read_t rd, uint32_t base
     return 0;
 }
 
+int fs_target_info(int idx, uint32_t *nclus, uint32_t *spc, uint32_t *nfats,
+                   uint32_t *root)
+{
+    if (idx < 0 || idx >= FS_VOLUMES || !s_vol[idx].type)
+        return 0;
+    *nclus = s_vol[idx].nclus;
+    *spc = s_vol[idx].spc;
+    *nfats = s_vol[idx].nfats;
+    *root = s_vol[idx].root;
+    return 1;
+}
+
 void fs_target_unmount(int idx)
 {
     if (idx >= 0 && idx < FS_VOLUMES) {
@@ -210,6 +232,7 @@ static uint32_t fat_next(const vol_t *v, uint32_t c)
         if (v->type == T_FAT32)
             c &= 0x0FFFFFFFu;
     }
+    fs_target_fat_raw = c;
     return c >= 2u && c < v->nclus + 2u ? c : 0u;
 }
 
@@ -241,24 +264,24 @@ static const uint8_t *cur_next(cur_t *d)
     }
     if (d->clus == 0u) {                     /* FAT16 fixed root */
         if (d->sec >= d->v->root_secs)
-            return NULL;
+            return fs_target_dir_end = 'F', NULL;
         b = sector(d->v, d->v->root + d->sec);
     } else {
         if (d->sec == d->v->spc) {
             d->sec = 0;
             if (d->contig) {
                 if (d->left <= 1u)
-                    return NULL;
+                    return fs_target_dir_end = 'L', NULL;
                 d->left--;
                 d->clus++;
             } else if (!(d->clus = fat_next(d->v, d->clus))) {
-                return NULL;
+                return fs_target_dir_end = 'C', NULL;
             }
         }
         b = sector(d->v, clus_lba(d->v, d->clus) + d->sec);
     }
     if (!b)
-        return NULL;
+        return fs_target_dir_end = 'R', NULL;
     b += d->off;
     d->off += 32u;
     return b;
@@ -359,6 +382,8 @@ static int fat_dir_read(cur_t *d, ent_t *e)
         s_size_off = (d->off - 32u) + 28u;
         return 1;
     }
+    if (p)
+        fs_target_dir_end = 'Z';
     return 0;
 }
 
@@ -410,7 +435,7 @@ static int exfat_dir_read(cur_t *d, ent_t *e)
         memset(s_u16, 0, sizeof s_u16);
         for (unsigned k = 1; k < n2; k++) {
             if (!(p = cur_next(d)))
-                return 0;
+                return fs_target_dir_end = 'N', 0;
             if (p[0] != 0xC1)
                 break;
             ex_note(d);
@@ -421,6 +446,8 @@ static int exfat_dir_read(cur_t *d, ent_t *e)
         e->is_dir = (attr & 0x10u) != 0;
         return 1;
     }
+    if (p)
+        fs_target_dir_end = 'Z';
     return 0;
 }
 
@@ -1309,7 +1336,7 @@ static uint32_t ex_alloc(vol_t *v)
     uint32_t total = v->nclus, i, last_s = 0xFFFFFFFFu, lba = 0;
 
     if (ex_bitmap(v) != FS_OK)
-        return 0;
+        return fs_target_err = 21, 0;
     for (i = 0; i < total; i++) {
         uint32_t c = 2u + (v->alloc_hint - 2u + i) % total;
         uint32_t idx = c - 2u, s = idx / 4096u;
@@ -1318,10 +1345,10 @@ static uint32_t ex_alloc(vol_t *v)
         if (s != last_s) {
             last_s = s;
             if ((lba = ex_bmp_lba(v, s)) == 0u)
-                return 0;
+                return fs_target_err = 22, 0;
         }
         if (!(b = sector(v, lba)))
-            return 0;
+            return fs_target_err = 23, 0;
         if (b[(idx / 8u) % 512u] == 0xFFu && (idx % 8u) == 0u && i + 8u < total) {
             i += 7u;                     /* whole byte used: skip it */
             continue;
@@ -1332,12 +1359,12 @@ static uint32_t ex_alloc(vol_t *v)
             memcpy(sec, b, 512);
             ((uint8_t *)sec)[(idx / 8u) % 512u] |= (uint8_t)(1u << (idx % 8u));
             if (sec_write(v, lba, sec) != FS_OK)
-                return 0;
+                return fs_target_err = 25, 0;
             v->alloc_hint = c + 1u < v->nclus + 2u ? c + 1u : 2u;
             return c;
         }
     }
-    return 0;
+    return fs_target_err = 24, 0;        /* volume full */
 }
 
 /* Append `n` fresh clusters to the chain ending at *last (0 = no chain yet:
@@ -1348,12 +1375,12 @@ static int ex_grow(vol_t *v, uint32_t n, uint32_t *first, uint32_t *last)
         uint32_t c = ex_alloc(v);
 
         if (c < 2u)
-            return FS_ERR_IO;
+            return FS_ERR_IO;                /* ex_alloc set 21..25 */
         if (ex_fat_set(v, c, 0xFFFFFFFFu) != FS_OK)
-            return FS_ERR_IO;
+            return FERR(26);
         if (*last >= 2u) {
             if (ex_fat_set(v, *last, c) != FS_OK)
-                return FS_ERR_IO;
+                return FERR(26);
         } else {
             *first = c;
         }
@@ -1463,14 +1490,14 @@ static int ex_set_update(const vol_t *v, uint32_t valid, uint32_t alloc,
     uint16_t sum;
 
     if (n < 2u)
-        return FS_ERR_IO;
+        return FERR(51);
     for (unsigned i = 0; i < n; i++) {
         if (v->rd(v->base + s_x_lba[i], 1u, sec) != 0)
-            return FS_ERR_IO;
+            return FERR(52);
         memcpy(set + i * 32u, (uint8_t *)sec + s_x_off[i], 32u);
     }
     if (set[0] != 0x85 || set[32] != 0xC0 || set[1] + 1u != n)
-        return FS_ERR_IO;                /* not the set we read: refuse */
+        return FERR(53);                 /* not the set we read: refuse */
     set[33] |= 0x01u;
     if (chained)
         set[33] &= (uint8_t)~0x02u;
@@ -1483,8 +1510,10 @@ static int ex_set_update(const vol_t *v, uint32_t valid, uint32_t alloc,
     /* Stream entry first (it carries the change), the primary with the new
      * checksum last; names are unchanged. */
     if (slot_write(v, s_x_lba[1], s_x_off[1], set + 32u) != FS_OK)
-        return FS_ERR_IO;
-    return slot_write(v, s_x_lba[0], s_x_off[0], set);
+        return FERR(54);
+    if (slot_write(v, s_x_lba[0], s_x_off[0], set) != FS_OK)
+        return FERR(55);
+    return FS_OK;
 }
 
 /* Clusters a file owns: contiguous = by DataLength, else the FAT chain. */
@@ -1667,18 +1696,18 @@ int fs_target_file_rewrite(const char *path, const void *data, uint32_t len)
         return FS_ERR_ARG;
     r = resolve(path, &v);
     if (r != 0 || s_ent.is_dir)
-        return FS_ERR_OPEN;
+        return fs_target_err = 41, FS_ERR_OPEN;
     /* exFAT's file size lives in the stream entry, covered by the entry-set
      * checksum: its commit goes through ex_set_update(), which recomputes
      * it (fsck: "checksum of a file is wrong" otherwise). */
     if (v->type == T_EXFAT && !ex_writable(v))
-        return FS_ERR_UNSUPPORTED;
+        return fs_target_err = 42, FS_ERR_UNSUPPORTED;
     if (v->wr == 0)
-        return FS_ERR_UNSUPPORTED;       /* read-only volume                */
+        return fs_target_err = 42, FS_ERR_UNSUPPORTED;  /* read-only volume */
     if (len > 0 && s_ent.clus == 0u)
-        return FS_ERR_UNSUPPORTED;       /* no clusters owned: cannot grow  */
+        return fs_target_err = 43, FS_ERR_UNSUPPORTED;  /* no clusters owned */
     if (v->type == T_EXFAT && s_ent.contig && len > s_ent.cap)
-        return FS_ERR_UNSUPPORTED;       /* NoFatChain: allocation = DataLength */
+        return fs_target_err = 44, FS_ERR_UNSUPPORTED;  /* NoFatChain run */
 
     /* Data sectors first (zero-padded), walking the file's own clusters. */
     sectors = (len + 511u) / 512u;
@@ -1705,12 +1734,12 @@ int fs_target_file_rewrite(const char *path, const void *data, uint32_t len)
                     break;
                 probe = fat_next(v, probe);
                 if (probe < 2u)
-                    return FS_ERR_UNSUPPORTED;  /* allocation too small     */
+                    return fs_target_err = 45, FS_ERR_UNSUPPORTED;  /* too small */
             }
             alloc_sectors = have;
         }
         if (sectors > alloc_sectors)
-            return FS_ERR_UNSUPPORTED;
+            return fs_target_err = 45, FS_ERR_UNSUPPORTED;
     }
 
     c = s_ent.clus;
@@ -1721,7 +1750,7 @@ int fs_target_file_rewrite(const char *path, const void *data, uint32_t len)
         if (i > 0u && (i % v->spc) == 0u) {         /* next cluster */
             c = s_ent.contig ? c + 1u : fat_next(v, c);
             if (c < 2u)
-                return FS_ERR_UNSUPPORTED;          /* shorter than `len`  */
+                return fs_target_err = 45, FS_ERR_UNSUPPORTED;
         }
         if (chunk > 512u)
             chunk = 512u;
@@ -1730,7 +1759,7 @@ int fs_target_file_rewrite(const char *path, const void *data, uint32_t len)
         /* clus_lba() is volume-relative; the block I/O contract is absolute
          * device LBAs (the volume may sit behind an MBR / at s_user). */
         if (v->wr(v->base + clus_lba(v, c) + i % v->spc, 1u, sec) != 0)
-            return FS_ERR_IO;
+            return FERR(46);
         done += chunk;
     }
 
@@ -1745,8 +1774,8 @@ int fs_target_file_rewrite(const char *path, const void *data, uint32_t len)
         if (len > alloc)
             alloc = len;
         if (alloc > owned * v->spc * 512u)
-            return FS_ERR_UNSUPPORTED;
-        return ex_set_update(v, len, alloc, s_ent.clus, 0);
+            return fs_target_err = 47, FS_ERR_UNSUPPORTED;
+        return ex_set_update(v, len, alloc, s_ent.clus, 0);   /* 51..55 */
     }
 
     /* Commit: patch the 4-byte size field in the dirent. This is the only
@@ -1754,10 +1783,10 @@ int fs_target_file_rewrite(const char *path, const void *data, uint32_t len)
      * retire step proves); the FAT table and the directory layout are
      * untouched and nothing is allocated. */
     if (v->rd(v->base + s_size_lba, 1u, sec) != 0)
-        return FS_ERR_IO;
+        return FERR(48);
     sec[s_size_off / 4u] = len;
     if (v->wr(v->base + s_size_lba, 1u, sec) != 0)
-        return FS_ERR_IO;
+        return FERR(48);
     s_sec_vol = 0;                       /* cached sectors are stale now   */
     return FS_OK;
 }
@@ -1781,7 +1810,7 @@ static int write_range(const vol_t *v, uint32_t first, int contig, uint32_t off,
     for (i = 0; i < start_sec / v->spc; i++) {
         c = contig ? c + 1u : fat_next(v, c);   /* exFAT NoFatChain: a run */
         if (c < 2u)
-            return FS_ERR_IO;                /* chain shorter than offset */
+            return FERR(31);                 /* chain shorter than offset */
     }
     off %= 512u;
     while (done < len) {
@@ -1791,17 +1820,17 @@ static int write_range(const vol_t *v, uint32_t first, int contig, uint32_t off,
             coff = 0u;
             c = contig ? c + 1u : fat_next(v, c);
             if (c < 2u)
-                return FS_ERR_IO;
+                return FERR(32);
         }
         if (chunk > 512u - off)
             chunk = 512u - off;
         if (v->rd(v->base + clus_lba(v, c) + coff, 1u, sec) != 0)
-            return FS_ERR_IO;
+            return FERR(33);
         if (zero_tail)
             memset((uint8_t *)sec + off, 0, 512u - off);
         memcpy((uint8_t *)sec + off, (const uint8_t *)data + done, chunk);
         if (v->wr(v->base + clus_lba(v, c) + coff, 1u, sec) != 0)
-            return FS_ERR_IO;
+            return FERR(34);
         done += chunk;
         off = 0u;
         coff++;
@@ -1822,11 +1851,11 @@ int fs_target_file_append(const char *path, const void *data, uint32_t len)
         return FS_OK;
     r = resolve(path, &v);
     if (r != 0 || s_ent.is_dir)
-        return FS_ERR_OPEN;
+        return fs_target_err = 1, FS_ERR_OPEN;
     if (v->type == T_EXFAT ? !ex_writable(v) : v->wr == 0)
-        return FS_ERR_UNSUPPORTED;
+        return fs_target_err = 2, FS_ERR_UNSUPPORTED;
     if (v->spc == 0u)
-        return FS_ERR_IO;
+        return FERR(9);
 
     if (v->type == T_EXFAT) {
         uint32_t cl = v->spc * 512u, end = s_ent.size + len;
@@ -1848,17 +1877,17 @@ int fs_target_file_append(const char *path, const void *data, uint32_t len)
                  * "failed, previous index kept"). */
                 for (c = head; c < tail; c++)
                     if (ex_fat_set(v, c, c + 1u) != FS_OK)
-                        return FS_ERR_IO;
+                        return FERR(3);
                 if (ex_fat_set(v, tail, 0xFFFFFFFFu) != FS_OK)
-                    return FS_ERR_IO;
+                    return FERR(3);
                 run = 0;
             }
             if (ex_grow((vol_t *)v, need_cl - owned, &head, &tail) != FS_OK)
-                return FS_ERR_IO;
+                return FS_ERR_IO;            /* ex_alloc set 21..25 */
             owned = need_cl;
         }
         if (write_range(v, head, run, e.size, data, len, 1) != FS_OK)
-            return FS_ERR_IO;
+            return FS_ERR_IO;                /* 31..34 */
         s_sec_vol = 0;
         /* DataLength: a chain must cover exactly its clusters; a run keeps
          * its own length unless the data now reaches past it. */
@@ -1899,31 +1928,31 @@ int fs_target_file_append(const char *path, const void *data, uint32_t len)
             uint32_t nc = alloc_clus(v);
 
             if (nc < 2u)
-                return FS_ERR_IO;            /* volume full */
+                return FERR(11);             /* volume full */
             if (fat_set(v, nc, eoc(v)) != FS_OK)
-                return FS_ERR_IO;
+                return FERR(12);
             if (last >= 2u) {
                 if (fat_set(v, last, nc) != FS_OK)
-                    return FS_ERR_IO;
+                    return FERR(12);
             } else {
                 first = nc;
             }
             last = nc;
             for (i = 0; i < v->spc; i++)
                 if (sec_zero(v, clus_lba(v, nc) + i) != FS_OK)
-                    return FS_ERR_IO;
+                    return FERR(13);
         }
         fsi_note(v, last, 1u);
     }
 
     if (write_range(v, first, 0, start, data, len, 1) != FS_OK)
-        return FS_ERR_IO;
+        return FS_ERR_IO;                    /* 31..34 */
 
     /* Commit: the new size, and the first cluster when the file had none (a
      * zero-length file owns no clusters until its first append). Both live in
      * the same dirent sector: +20 is the FAT32 high word, +26 the low one. */
     if (v->rd(v->base + s_size_lba, 1u, sec) != 0)
-        return FS_ERR_IO;
+        return FERR(15);
     if (s_ent.clus < 2u) {
         uint8_t *b = (uint8_t *)sec;
 
@@ -1934,7 +1963,7 @@ int fs_target_file_append(const char *path, const void *data, uint32_t len)
     }
     sec[s_size_off / 4u] = start + len;
     if (v->wr(v->base + s_size_lba, 1u, sec) != 0)
-        return FS_ERR_IO;
+        return FERR(16);
     s_sec_vol = 0;                           /* cached sectors are stale */
     return FS_OK;
 }
@@ -1951,15 +1980,15 @@ int fs_target_file_patch(const char *path, uint32_t off, const void *data,
         return FS_OK;
     r = resolve(path, &v);
     if (r != 0 || s_ent.is_dir)
-        return FS_ERR_OPEN;
+        return fs_target_err = 61, FS_ERR_OPEN;
     if (v->type == T_EXFAT ? !ex_writable(v) : v->wr == 0)
-        return FS_ERR_UNSUPPORTED;
+        return fs_target_err = 62, FS_ERR_UNSUPPORTED;
     /* A patch never changes the file's size: it must land inside what the
      * file already owns, which is what makes it a single-sector commit. */
     if (off > s_ent.size || len > s_ent.size - off)
-        return FS_ERR_ARG;
+        return fs_target_err = 63, FS_ERR_ARG;
     if (s_ent.clus < 2u)
-        return FS_ERR_IO;
+        return FERR(64);
     if (write_range(v, s_ent.clus, v->type == T_EXFAT && s_ent.contig, off,
                     data, len, 0) != FS_OK)
         return FS_ERR_IO;

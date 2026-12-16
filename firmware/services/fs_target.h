@@ -100,4 +100,19 @@ int fs_target_file_append(const char *path, const void *data, uint32_t len);
 int fs_target_file_patch(const char *path, uint32_t off, const void *data,
                          uint32_t len);
 
+/* ---- diagnostics (field reports of a failing index commit) -------------- */
+
+/* Where the last write path failed (see the FERR() codes in fs_target.c), why
+ * the last directory read ended ('Z' end marker, 'C' chain end, 'L' run end,
+ * 'R' read error, 'F' fixed-root end, 'N' entry set cut short) and the raw
+ * FAT entry of the last chain step. */
+extern int fs_target_err;
+extern char fs_target_dir_end;
+extern uint32_t fs_target_fat_raw;
+
+/* Volume facts for the log: type text, cluster count, sectors per cluster,
+ * FAT count (exFAT), free clusters are not counted. 0 when not mounted. */
+int fs_target_info(int idx, uint32_t *nclus, uint32_t *spc, uint32_t *nfats,
+                   uint32_t *root);
+
 #endif

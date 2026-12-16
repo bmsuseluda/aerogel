@@ -14,6 +14,7 @@ static char s_lines[LOG_BUFFER_LINES][LOG_LINE_MAX];
 static unsigned s_head;          /* index of the oldest buffered line */
 static unsigned s_count;         /* lines currently buffered */
 static unsigned long s_dropped;  /* lines dropped since last good flush */
+static char s_first_drop[56];    /* the first line of that run, for the note */
 static log_clock_fn s_clock;     /* ms tick source; NULL = frozen at 0 */
 static log_write_fn s_writer;    /* whole-file writer; NULL = stdio append */
 
@@ -61,7 +62,10 @@ static void append_line(const char *line)
     unsigned long n;
 
     if (s_count >= (unsigned)LOG_BUFFER_LINES) {
-        s_dropped++;
+        if (s_dropped++ == 0UL) {          /* keep the first one: the flood's source */
+            strncpy(s_first_drop, line, sizeof s_first_drop - 1u);
+            s_first_drop[sizeof s_first_drop - 1u] = '\0';
+        }
         return;
     }
     slot = s_lines[(s_head + s_count) % (unsigned)LOG_BUFFER_LINES];
@@ -133,8 +137,8 @@ static int assemble(void)
     if (s_dropped > 0) {
         unsigned long ms = now_ms();
         int n = snprintf(s_text + len, sizeof s_text - len,
-                         "%lu.%03lu log: %lu lines dropped (buffer full)\n",
-                         ms / 1000UL, ms % 1000UL, s_dropped);
+                         "%lu.%03lu log: %lu lines dropped (buffer full), first: %s\n",
+                         ms / 1000UL, ms % 1000UL, s_dropped, s_first_drop);
 
         if (n < 0 || (unsigned)n >= sizeof s_text - len)
             return LOG_ERR_IO;

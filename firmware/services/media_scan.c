@@ -268,6 +268,50 @@ static int add_file(const char *rel, uint32_t size, uint32_t mtime)
     return media_db_add(&r);
 }
 
+#ifdef BOARD_AP30
+#include "fs_target.h"
+extern int sd_last_err;
+extern uint32_t sd_last_lba;
+extern char sd_last_op;
+
+/* Diagnostics for "the walk found far fewer files than the card holds": one
+ * line when a root (or root-level folder) listing ends for any reason other
+ * than its end marker, and always for the volume root. Bounded to 6 lines a
+ * scan so the small log ring cannot overflow. */
+static uint32_t s_d1_files;
+static uint8_t s_diag_n;
+
+static void diag_end(const scan_frame_t *fr, int sp, int rc)
+{
+    if (sp > 2 || s_diag_n >= 6u)
+        return;
+    if (sp == 2 && rc == FS_OK && fs_target_dir_end == 'Z')
+        return;
+    s_diag_n++;
+    log_printf("idx: %.24s ent %lu files %lu end %c rc %d fat %lx",
+               fr->rel, (unsigned long)fr->index,
+               (unsigned long)(sp == 2 ? s_files - s_d1_files : s_files),
+               fs_target_dir_end ? fs_target_dir_end : '-', rc,
+               (unsigned long)fs_target_fat_raw);
+}
+
+static void diag_fail(const char *what, int r)
+{
+    uint32_t nclus = 0, spc = 0, nfats = 0, root = 0;
+
+    (void)fs_target_info(1, &nclus, &spc, &nfats, &root);
+    log_printf("idx: %s rc %d fs %d sd %d %c lba %lu files %lu",
+               what, r, fs_target_err, sd_last_err, sd_last_op ? sd_last_op : '-',
+               (unsigned long)sd_last_lba, (unsigned long)s_files);
+    log_printf("idx: vol clus %lu spc %lu fats %lu root %lu",
+               (unsigned long)nclus, (unsigned long)spc, (unsigned long)nfats,
+               (unsigned long)root);
+}
+#else
+#define diag_end(fr, sp, rc) ((void)0)
+#define diag_fail(what, r)   ((void)0)
+#endif
+
 /* Iterative, depth-first walk of one volume. `stack` is the caller's frame
  * array (SCAN_FRAMES deep); `root_rel` is the volume name ("Internal", "SD").
  * The device path is "/" + rel, so a frame only stores the relative path.
@@ -293,10 +337,17 @@ static int walk_volume(const char *root_rel, scan_frame_t *stack)
         }
         /* no total: fs_target then resumes the folder instead of re-reading
          * it from the start for every entry (O(n) not O(n^2)) */
-        if (fs_list_dir(dev, fr->index, &e, 1u, &count, NULL) != FS_OK ||
-            count == 0) {
-            sp--;                          /* directory exhausted */
-            continue;
+#ifdef BOARD_AP30
+        fs_target_dir_end = 0;
+#endif
+        {
+            int lr = fs_list_dir(dev, fr->index, &e, 1u, &count, NULL);
+
+            if (lr != FS_OK || count == 0) {
+                diag_end(fr, sp, lr);
+                sp--;                      /* directory exhausted */
+                continue;
+            }
         }
         fr->index++;                       /* consume this entry */
 
@@ -316,6 +367,10 @@ static int walk_volume(const char *root_rel, scan_frame_t *stack)
             copy_field(stack[sp].rel, sizeof stack[sp].rel, sub_rel);
             stack[sp].index = 0;
             sp++;
+#ifdef BOARD_AP30
+            if (sp == 2)
+                s_d1_files = s_files;
+#endif
         } else if (is_audio(e.name)) {
             int rr;
 
@@ -353,6 +408,9 @@ static int scan_run(media_scan_progress_t progress, int want_incremental)
     int           opened = 0;      /* this call opened the read handle */
     int r;
 
+#ifdef BOARD_AP30
+    s_diag_n = 0;
+#endif
     s_progress = progress;
     s_files = 0;
     s_skipped_long = 0;
@@ -410,6 +468,15 @@ static int scan_run(media_scan_progress_t progress, int want_incremental)
                         htab_insert(path_key(rr.path), (uint16_t)i);
                     }
                     s_incremental = (table_bytes != 0u);
+                } else {
+                    /* The lookup table does not fit the scratch region (a
+                     * library of ~4900+ tracks): no incremental mode. Without
+                     * this reset the staging buffer below started table_bytes
+                     * into the region with an underflowed size, so the
+                     * records were written past it over other statics (field
+                     * report: every auto-update after USB failed and the
+                     * v1.1.0 index crashes). */
+                    table_bytes = 0;
                 }
             }
         }
@@ -446,6 +513,7 @@ static int scan_run(media_scan_progress_t progress, int want_incremental)
                s_incremental ? "update" : "scan", r,
                (unsigned long)s_files, (unsigned long)s_skipped_long);
     if (r != FS_OK) {
+        diag_fail("walk", r);
         media_db_abort();
         scratch_release(SCRATCH_OWNER_INDEX);
         return r;
@@ -453,6 +521,8 @@ static int scan_run(media_scan_progress_t progress, int want_incremental)
     r = media_db_end();
     scratch_release(SCRATCH_OWNER_INDEX);
     log_printf("index: end rc %d", (int)r);
+    if (r != FS_OK)
+        diag_fail("end", r);
     return r;
 }
 

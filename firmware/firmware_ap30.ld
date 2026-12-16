@@ -128,6 +128,7 @@ SECTIONS
         *bt_proto.o(.text* .rodata*)          /* Bluetooth frames (core) */
         *bt_gate.o(.text* .rodata*)           /* Bluetooth gate to aerogel.apx */
         *crash_record.o(.text* .rodata*)      /* crash text (cold; v67 room for ID3v2.2) */
+        *media_scan.o(.text* .rodata*)        /* index walk (cold; room for diagnostics) */
         . = ALIGN(4);
     } > FW_CODE2
 

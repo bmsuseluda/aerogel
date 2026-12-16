@@ -1,5 +1,34 @@
 # Aerogel changelog
 
+## v1.2.2, 2026-12-16
+
+Stable release: everything in the v1.2.1 test below, plus the index fix.
+Update with the installer: **1. Install or update Aerogel**, then let it
+finish **Set up the SD card**. After updating, run **Settings → System →
+Rebuild index** once so older MP3s get their tags.
+
+### Fixed
+
+- **"Failed, previous index kept" after copying files over USB.** With
+  roughly 4,900 or more tracks, the automatic index update that runs after
+  you eject the player wrote its data into the wrong place in memory, then
+  failed (a manual Rebuild index was never affected). This also explains
+  index crashes and hangs on large libraries. The update now finishes.
+- Index failures now leave more detail in `.rechord/LOG` (lines starting with
+  `idx:`), so a report shows where it stopped.
+- The log notes the first line it lost when it overflows.
+
+### Known issues
+
+- With roughly 4,900 or more tracks, the index update after USB reads every
+  file again (about 3.5 minutes for 6,000 tracks) instead of only the new
+  ones.
+- Album art is JPEG only: embedded PNG covers do not show. Use a JPEG cover
+  or a `cover.jpg` in the album folder.
+- Pairing a new Bluetooth device works most reliably if you turn Bluetooth
+  off, put the device in pairing mode, wait about 10 s, turn Bluetooth on and
+  search.
+
 ## v1.2.1 (test release), 2026-12-16
 
 A test release: please report anything that is off. Update the same way as

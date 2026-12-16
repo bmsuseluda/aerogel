@@ -567,14 +567,29 @@ uint32_t sd_sectors(void) { return s_sd_sectors; }
 int sd_is_hc(void)        { return s_sd_hc; }
 int sd_bus_width(void)    { return s_sd_4bit ? 4 : 1; }
 
+/* Diagnostics: the last failed SD block transfer (code, LBA, 'r'/'w'). */
+int sd_last_err;
+uint32_t sd_last_lba;
+char sd_last_op;
+
+static int sd_note(int ret, uint32_t lba, char op)
+{
+    if (ret) {
+        sd_last_err = ret;
+        sd_last_lba = lba;
+        sd_last_op = op;
+    }
+    return ret;
+}
+
 int sd_read(uint32_t lba, uint32_t count, void *buf)
 {
     if (count == 0u)
         return 0;
     if (!s_sd_sectors || lba + count < lba || lba + count > s_sd_sectors)
-        return -30;
+        return sd_note(-30, lba, 'r');
     select_mmc(1);
-    return block_read(s_sd_hc ? lba : lba << 9, count, buf);
+    return sd_note(block_read(s_sd_hc ? lba : lba << 9, count, buf), lba, 'r');
 }
 
 #ifdef BOARD_AP30
@@ -589,9 +604,9 @@ int sd_write(uint32_t lba, uint32_t count, const void *buf)
     if (count == 0u)
         return 0;
     if (!s_sd_sectors || lba + count < lba || lba + count > s_sd_sectors)
-        return -30;
+        return sd_note(-30, lba, 'w');
     if (!sd_present())
-        return -33;
+        return sd_note(-33, lba, 'w');
     select_mmc(1);
     clk_gate(0x6B, 1);
     arg = s_sd_hc ? lba : lba << 9;
@@ -622,7 +637,7 @@ int sd_write(uint32_t lba, uint32_t count, const void *buf)
         delay_us(10);
     }
     clk_gate(0x6B, 0);
-    return ret;
+    return sd_note(ret, lba, 'w');
 }
 #endif
 

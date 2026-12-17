@@ -201,7 +201,7 @@ void ap30_bt_housekeeping(void)
     REG32(CRU_BASE + 0x84u) = 0x00920092u;   /* CRU */
     REG32(CRU_BASE + 0xA0u) = 0x00020002u;
     REG32(CRU_BASE + 0xC0u) = 0x00680068u;
-    REG32(GRF_BASE + 0xC4u) = 0x00010000u;   /* GRF */
+    REG32(GRF_BASE + 0xC4u) = 0x00010000u;   /* GRF: INTER_CON0 force_jtag = 0 (also at boot, ap_main.c) */
     REG32(GRF_BASE + 0x14u) = 0x00200020u;
     REG32(GRF_BASE + 0x54u) = 0x00010001u;
 }

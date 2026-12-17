@@ -304,8 +304,13 @@ static int ao_configure_rate(uint32_t rate_hz)
     s_step = DAC_STEP_UNMUTE;
     /* Hardware mute release (stock output enable, m033 0x308E1B6): GPIO0.12
      * low, 10 ms, GPIO2.1 LOW (GPIO2.1 high = muted; the stock raises it
-     * before every stop, 0x308D8C2), GPIO2.14 high. The DAC volume is still
-     * 0xFF here, so the release itself is silent. */
+     * before every stop, 0x308D8C2). Stock then drives GPIO2.14 LOW: its
+     * GPIO2.14-high branch (0x0308E200) depends on a flag at 0x03022878
+     * that nothing sets, so the low branch (0x0308E23E) always runs. We
+     * keep GPIO2.14 high on purpose: low feeds the DAC output to the
+     * Bluetooth module (device tests v59-v62), which only the BT route
+     * wants. The DAC volume is still 0xFF here, so the release itself is
+     * silent. */
     ap30_gpio_out(0, 12, 0);
     dac_delay_ms(10);
     ap30_gpio_out(2, 1, 0);

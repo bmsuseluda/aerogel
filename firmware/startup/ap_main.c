@@ -49,6 +49,12 @@ uint32_t Main(void)
     *(volatile uint32_t *)(0x50010000u + 2u * 0x20u + 0u) = 0x30000u << 12;  /* GPIO2.6 -> GPIO */
     *(volatile uint32_t *)0x50030000u |= 1u << 6;
     *(volatile uint32_t *)0x50030004u |= 1u << 6;
+    /* GRF_INTER_CON0 bit 0 force_jtag = 0 (stock Board_InitPins does the
+     * same). It resets to 1, and while it is 1 JTAG0 owns GPIO2.14/2.15
+     * whatever the iomux says: the panel reset (GPIO2.15) and the audio
+     * bring-up's GPIO2.14 writes would not reach the pins. Write-masked:
+     * only bit 0 changes. */
+    *(volatile uint32_t *)(0x50010000u + 0xC4u) = 0x00010000u;
 #endif
     /* The stock/reference boot raises the AP from the 24 MHz oscillator to
      * the APLL at 200 MHz here (pclk 50 MHz). Everything below — and the

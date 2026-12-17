@@ -468,7 +468,10 @@ void panel_io_init(void)
     cru_gate(AP30_HCLK_LCDC_GATE, 1);
     cru_rst(AP30_LCDC_SRST, 0);
 
-    /* GPIO0.12: stock drives it low as a GPIO before the panel comes up. */
+    /* GPIO0.12 low as a GPIO, as stock does here. Not a panel line: it is
+     * the playback-path select (0 = RKnanoD / CS43198 path; 1, which stock
+     * sets in USB DAC mode, silences it). The audio bring-up drives it low
+     * again before playback. */
     iomux_gpio(0, 12);
     gpio_pin_out(GPIO0, 12, 0);
     for (unsigned pin = 15; pin <= 25; pin++)     /* CSN, D0..D7, WRN, RS */

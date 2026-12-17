@@ -1,6 +1,8 @@
 /*
  * emmc.h -- eMMC block access (DW-MMC at 0x60030000).
  * Sector = 512 bytes; buffers must be 4-byte aligned.
+ * AP30: the device on this host is an SD NAND (SD 2.0 protocol, byte
+ * addressed, 4-bit max), not eMMC, so emmc_init() does not bring it up.
  */
 #ifndef RECHORD_EMMC_H
 #define RECHORD_EMMC_H
@@ -35,7 +37,7 @@ int sd_is_hc(void);
 int sd_bus_width(void);
 int sd_read(uint32_t lba, uint32_t count, void *buf);
 #ifdef BOARD_AP30
-/* AP30 only: the card holds Aerogel's files (internal storage is raw NAND). */
+/* AP30 only: the card holds Aerogel's files (no internal storage driver yet). */
 int sd_write(uint32_t lba, uint32_t count, const void *buf);
 #endif
 

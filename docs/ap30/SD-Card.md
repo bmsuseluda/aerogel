@@ -2,7 +2,7 @@
 
 Aerogel keeps your music **and its own data** (settings, library index,
 resume state, log) on the microSD card. It does not use the AP30's internal
-storage, which sits behind a closed Rockchip flash layer.
+storage yet (an SD NAND chip that Aerogel has no driver for so far).
 
 ## Requirements
 

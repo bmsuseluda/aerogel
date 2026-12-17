@@ -69,20 +69,25 @@ installer is an unsigned script.
 Choose **1. Install or update Aerogel**. The installer checks both files,
 then waits for the player.
 
-## Step 3: Recovery (maskrom) mode
+## Step 3: Recovery (loader) mode
 
 The installer tells you this too:
 
 1. Connect the AP30 to the PC and switch it on.
 2. Hold **D-pad Right + Power** together. After about 5 seconds the player
-   switches off and the screen goes dark.
+   switches off and the screen goes dark. If the player is hung or already
+   dark, keep holding: a hardware reset comes after about 8 seconds.
 3. Let go of **Power only**. Keep holding **Right** until the PC plays its
    "device connected" sound, then let go.
 
 The screen stays black. That is normal. Windows now sees a USB device with
-ID `2207:262D` (Rockchip maskrom). If no sound plays (for example, the PC
-is muted), the installer still notices the device by itself. This mode is part of the chip's ROM, so it
-works whatever firmware is installed, including a broken one.
+ID `2207:262D`: the USB (Rockusb) mode of the player's boot loader. The
+installer and rkdeveloptool call it "maskrom". If no sound plays (for example, the PC
+is muted), the installer still notices the device by itself. The boot loader
+sits in a reserved area at the start of the internal flash that firmware
+updates and this installer never write, and it checks the keys before it
+starts any firmware, so this mode works whatever firmware is installed,
+including a broken one.
 
 ## Step 4: Driver (first time only)
 

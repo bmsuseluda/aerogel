@@ -26,10 +26,11 @@ extract it, choose *Properties* and tick *Unblock*.
 - Redo the key combination: with USB connected and the player **on**, hold
   **Right + Power**. When the player switches off (about 5 s), release
   **Power only**, and keep holding **Right** until the PC plays its
-  "device connected" sound.
+  "device connected" sound. If the player is hung, keep holding: the
+  hardware reset comes at about 8 s.
 
 - In Device Manager, a new device should appear when you do this. If nothing
-  appears at all, the player is not in maskrom mode yet.
+  appears at all, the player is not in recovery mode yet.
 
 ### "Windows has no driver for it yet"
 
@@ -39,7 +40,7 @@ Pick the entry with USB ID **2207 262D** and nothing else.
 
 ### "the player did not answer the test command" / "reading … failed"
 
-Unplug the player, hold Power for 15 s, enter maskrom mode again and re-run.
+Unplug the player, hold Power for 15 s, enter recovery mode again and re-run.
 A different USB port (a rear port on a desktop) often helps.
 
 ### "the player's firmware is not a stock version this installer knows"
@@ -59,14 +60,15 @@ backup was saved. Choose one:
 ### "The read-back does not match"
 
 Do **not** restart the player. Run the same action again. If it fails twice,
-choose **2. Restore stock firmware** (or **6.**). Maskrom mode still works
-even if the write was incomplete, so the player can always be rewritten.
+choose **2. Restore stock firmware** (or **6.**). Recovery mode still works
+even if the write was incomplete (it belongs to the boot loader, which the
+installer never writes), so the player can always be rewritten.
 
 ## On the player
 
 ### The screen stays black after installing
 
-The player is probably still in maskrom mode. Unplug USB, hold Power for 10
+The player is probably still in recovery mode. Unplug USB, hold Power for 10
 to 15 s, then press Power. If it still does not start, see [Recovery](Recovery.md).
 
 ### "No index" / the library is empty

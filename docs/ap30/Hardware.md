@@ -1,7 +1,8 @@
 # Hidizs AP30: hardware notes for a from-source firmware
 
 Findings from static analysis of stock firmware v1.7.8 (`HIFIYF18.IMG`,
-SHA-256 `c7601873…9840`) and from reading the player in maskrom mode.
+SHA-256 `c7601873…9840`) and from reading the player in its boot loader's
+USB mode (Rockusb; the installer calls it "maskrom").
 Addresses are run addresses in the stock firmware unless marked otherwise.
 "Confirmed" means seen on the device; everything else is static analysis.
 
@@ -13,7 +14,7 @@ The analysis scripts and the disassembly are not part of this repository
 | Area | Finding | Status |
 |---|---|---|
 | SoC | Rockchip RKnanoC/D, 2× Cortex-M3, same SDK as Snowsky Echo Mini | static |
-| Maskrom | `2207:262D`, entered with D-pad Right + Power while on USB | **confirmed** |
+| Recovery USB | `2207:262D` = the boot loader's Rockusb mode (IDB area of the internal flash, not the chip's mask ROM), entered with D-pad Right + Power while on USB | **confirmed** |
 | Storage | Samsung, 480 MB (983,040 sectors); maskrom can read 974,848 | **confirmed** |
 | fw1 / fw2 | maskrom LBA 0 = fw1 (= IMG bytes 0..0x1BFFFFF); fw2 at LBA 0xF800 | **confirmed** |
 | Panel | JADARD **JD9853** (240×320), 296 lines used, x offset 24 | static |
@@ -343,17 +344,19 @@ Helpers: `0x03052BFC(port, pin, func)` = pin mux, `0x03056C2C(port, pin, dir)`
 ## First hardware test (`hello`)
 
 `hello.c` (1,188 bytes) replaces the first 3 sectors of module 0
-(maskrom LBA `0x14D`–`0x14F`) with its own vector table and code: hold
+(loader LBA `0x14D`–`0x14F`) with its own vector table and code: hold
 power, blink the backlight 3 times, enable the LCD controller, run the
 JD9853 init, fill red/green/blue stripes. (An early test program, not
 included here.)
 
 **Result on the device (2026-12-14): works.** A one-sector pattern write
-first proved maskrom writes reach the flash (pattern written, read back,
+first proved Rockusb writes reach the flash (pattern written, read back,
 zeros restored). After writing hello: 3 backlight blinks, then three horizontal
 bands, red on top, green, blue, each a third of the height. So:
 
-- the boot ROM starts module 0 from its vector table at `0x03050000`
+- the boot loader starts module 0 through the stock entry words at
+  `0x03004000` (the stub at `0x030563B8` sets VTOR = `0x03050000` and jumps
+  through `[0x03050004]`), so hello's vector table at `0x03050000` is used
   (tested with the stock module table left in place);
 - power hold, backlight GPIO, LCDC gate/reset, pin mux and the JD9853 init
   in this file are correct;

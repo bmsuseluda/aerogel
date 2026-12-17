@@ -2,7 +2,7 @@
 
 # Aerogel
 
-### *it just works.*
+### *"it just works."*
 
 **A free, open-source replacement firmware for the Hidizs AP30.**
 

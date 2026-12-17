@@ -46,7 +46,9 @@ Set-StrictMode -Version 2
 # ---- constants -----------------------------------------------------------------
 # Stock AP30 firmware files Aerogel can be installed over. Both share the layout
 # below (module 0 at the same file offset, load address and stack); the data
-# section offset is read from the file.
+# section offset is read from the file. Module 1 differs between them (v1.7.8:
+# 0x030815C4..0x03082C68, v1.8.3: 0x03081A94..0x03083138), so it is switched off
+# in the table instead of being relied on.
 $KNOWN = @(
     @{ Ver = '1.7.8'; Name = 'HIFIYF18'; Sha = 'C7601873CB3BE8D1320225C69669E504576F7BCB1126595A9040492338E79840' },
     @{ Ver = '1.8.3'; Name = 'HIFIYF23'; Sha = '79D186F5F2FE60E46A3FF3A54F91221675FDFE2802654F7FAB8D046F12AABA55' }
@@ -56,6 +58,12 @@ $FW1_SECTORS = 57344          # firmware slot 1 = IMG bytes 0 .. 57344*512
 $RUN_BASE    = 0x03050000     # module 0 run address
 $STACK_TOP   = 0x03004000     # first word of every Aerogel build
 $LEN_FIELD   = 0x210          # module 0 code length (module table entry 0, word 2)
+# The boot loader copies modules 0, 1 and 2 before it jumps. Module 1 is the
+# stock boot overlay; left in the table it is copied over our code, so its code
+# and data lengths are set to 0. (Module 2 is empty in both stock files.)
+$M1_CODE_LEN = 0x230          # module 1 code length (entry 1, word 2)
+$M1_DATA_LEN = 0x23C          # module 1 data length (entry 1, word 5)
+$M1_BSS_LEN  = 0x244          # module 1 bss length (entry 1, word 7): 0 in stock
 $WIN_OFF     = 0x29A8C        # module 0 code in the IMG
 $WIN_MAX     = 0x38000        # largest code window (ends at 0x03088000)
 $FIRST_LBA   = 1
@@ -142,6 +150,7 @@ function Read-Stocks {
         if ((U32 $b 0x218) -ne $STACK_TOP -or $dataOff -lt $WIN_OFF -or $dataOff + $dataLen -gt $WIN_OFF + $WIN_MAX) {
             Fail "unexpected module 0 data section in $p"
         }
+        if ((U32 $b $M1_BSS_LEN) -ne 0) { Fail "unexpected module 1 in $p" }
         Say ("Stock firmware v{0}: {1}" -f $k.Ver, $p)
         $list += @{ Ver = $k.Ver; Path = $p; Bytes = $b; DataOff = $dataOff }
     }
@@ -197,24 +206,37 @@ function New-Fw1Image($stock, [byte[]]$prog) {
     $img = Slice $stock.Bytes 0 ($FW1_SECTORS * 512)
     $len = ($prog.Length + 3) -band (-bnot 3)
     [Array]::Copy([BitConverter]::GetBytes([uint32]$len), 0, $img, $LEN_FIELD, 4)
+    # Module 1 off: the loader would otherwise copy it over our code.
+    [Array]::Clear($img, $M1_CODE_LEN, 4)
+    [Array]::Clear($img, $M1_DATA_LEN, 4)
     [Array]::Clear($img, $WIN_OFF, $len)
     [Array]::Copy($prog, 0, $img, $WIN_OFF, $prog.Length)
-    # The boot ROM enters through the first two words of module 0's data section.
+    # The boot loader enters through the first two words of module 0's data section.
     [Array]::Copy($prog, 0, $img, $stock.DataOff, 8)
     return $img
 }
 function Get-Range([byte[]]$fw1) { Slice $fw1 ($FIRST_LBA * 512) ($COUNT * 512) }
 
-# What the player holds: 'stock', 'aerogel' (only module 0 differs from stock) or 'unknown'.
+# What the player holds: 'stock', 'aerogel' (only module 0 and the module 1
+# lengths differ from stock) or 'unknown'.
 function Get-State($stock, [byte[]]$live) {
     $s = $stock.Bytes
     if ($live.Length -ne $FW1_SECTORS * 512) { return 'unknown' }
     if ((Get-Sha $live) -eq (Get-Sha $s 0 ($FW1_SECTORS * 512))) { return 'stock' }
     $winEnd = $WIN_OFF + $WIN_MAX
-    $parts = @(@(0, $LEN_FIELD), @(($LEN_FIELD + 4), ($WIN_OFF - $LEN_FIELD - 4)), @($winEnd, ($FW1_SECTORS * 512 - $winEnd)))
+    $parts = @(@(0, $LEN_FIELD),
+               @(($LEN_FIELD + 4), ($M1_CODE_LEN - $LEN_FIELD - 4)),
+               @(($M1_CODE_LEN + 4), ($M1_DATA_LEN - $M1_CODE_LEN - 4)),
+               @(($M1_DATA_LEN + 4), ($WIN_OFF - $M1_DATA_LEN - 4)),
+               @($winEnd, ($FW1_SECTORS * 512 - $winEnd)))
     foreach ($p in $parts) {
         if ((Get-Sha $live $p[0] $p[1]) -ne (Get-Sha $s $p[0] $p[1])) { return 'unknown' }
     }
+    # Module 1 lengths: stock (installs made by older installers) or both 0.
+    $m1Code = U32 $live $M1_CODE_LEN
+    $m1Data = U32 $live $M1_DATA_LEN
+    $m1Stock = ($m1Code -eq (U32 $s $M1_CODE_LEN)) -and ($m1Data -eq (U32 $s $M1_DATA_LEN))
+    if (-not $m1Stock -and ($m1Code -ne 0 -or $m1Data -ne 0)) { return 'unknown' }
     if ((U32 $live $WIN_OFF) -ne $STACK_TOP -or (U32 $live $stock.DataOff) -ne $STACK_TOP) { return 'unknown' }
     return 'aerogel'
 }

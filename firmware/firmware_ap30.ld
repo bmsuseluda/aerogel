@@ -1,12 +1,25 @@
 /*
  * ReChord AP linker script for the Hidizs AP30 (BOARD=ap30). Same layout as
- * firmware_ap.ld (Echo Mini) except the code ceiling: on the AP30 the boot
- * ROM's own workspace sits at 0x03081000..0x03083000 (ap30/bigtest result,
- * ap30/docs/HARDWARE.md "Boot contract"), so FW_CODE ends at 0x03081000.
- * The AP30 ROM loads module 0 of the stock module table (packed by
- * ap30/tools/pack_ap30.py), enters through the two words at the start of
- * .data (ap_ram_vectors), and does NOT reliably copy the rest of .data:
- * PowerOn_Reset copies .data from its LMA on this board.
+ * firmware_ap.ld (Echo Mini) except the code ceiling: FW_CODE ends at
+ * 0x03081000 and 0x03081000..0x03083000 is left as a hole.
+ *
+ * The AP30 boot loader (the IDB loader on the internal flash, not the chip
+ * ROM) copies code + data and zeroes bss for entries 0, 1 AND 2 of the stock
+ * module table, then enters through the two words at the start of entry 0's
+ * data (ap_ram_vectors at 0x03004000). Entry 1 is the stock boot overlay:
+ * v1.7.8 0x030815C4..0x03082C68, v1.8.3 0x03081A94..0x03083138. Installs made
+ * before the installer zeroed entry 1 still get it copied over our image at
+ * every boot; that is what the ap30/bigtest saw in 0x03081000..0x03083000.
+ *
+ * The loader does copy entry 0's data, but from the stock data offset, which
+ * now lies inside our code window (run 0x03082300 on v1.7.8, 0x030827D0 on
+ * v1.8.3): 0x03004000.. receives a slice of our own image, of which only the
+ * two entry words the installer puts there are meaningful. So PowerOn_Reset
+ * copies .data from its LMA on this board.
+ *
+ * Keep the hole for now: older installs still copy entry 1 into it, and the
+ * two entry words above land in it too. Reclaiming it also needs entry 0's
+ * data fields pointed at our real .data.
  *
  * Original Echo Mini notes follow.
  *
@@ -63,10 +76,13 @@ MEMORY
        0x03087F8C and booted). Do NOT raise this to 0x0308C000 again. */
     FW_CODE (rx)  : ORIGIN = 0x03050000, LENGTH = 0x00031000   /* AP30: to 0x03081000 */
 
-    /* AP30: second code window past the ROM's workspace. The ROM loads the
-       whole module-0 length (the packer sets it to cover this), and the
+    /* AP30: second code window past the hole. The loader copies the whole
+       module-0 length (the installer sets it to cover this). On v1.7.8 the
        bigtest showed 0x03083000..0x03088000 arrives intact; only
-       0x03081000..0x03083000 is clobbered during boot (left as a hole). */
+       0x03081000..0x03083000 was clobbered (stock entry 1, see the top of
+       this file). On a v1.8.3 install made before the installer zeroed
+       entry 1, it ends at 0x03083138 and overwrites the first 0x138 bytes
+       of FW_CODE2. */
     FW_CODE2 (rx) : ORIGIN = 0x03083000, LENGTH = 0x00005000   /* to 0x03088000 */
 
     /* FW_RAM: initialized data + bss.  Starts at the top of the main stack

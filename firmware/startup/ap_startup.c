@@ -70,8 +70,10 @@ void PowerOn_Reset(void)
      * (verdict #23: copying from it clobbered every initialized global). */
 #ifdef BOARD_AP30
     {
-        /* AP30: the ROM only guarantees the first two words of .data (the
-         * entry vectors); copy the whole .data image from its LMA. */
+        /* AP30: the boot loader copies module 0's data from the stock
+         * data offset, which lies inside our code window, so only the two
+         * entry words the installer puts there are right; copy the whole
+         * .data image from its LMA. */
         extern uint32_t _data_load_start;
         const uint32_t *s = &_data_load_start;
         uint32_t *d = &_data_start;

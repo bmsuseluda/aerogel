@@ -38,26 +38,40 @@ The analysis scripts and the disassembly are not part of this repository
   `0x03004000`, length `0x1A8A`; bss `0x03005A8C`, length `0x1E0B8`.
 - Module 0 starts with the vector table: initial SP `0x03004000`, reset
   `0x030631D7`. The reset handler starts by configuring GPIO outputs, so
-  module 0 is already in RAM when it runs: the boot ROM (or a ROM-side
-  loader) reads the module table. **To verify on hardware:** whether the ROM
-  loads only entry 0, and whether it copies entry 0's data.
+  module 0 is already in RAM when it runs. The module table is read by the
+  boot loader in the IDB area of the internal flash (not the chip ROM). It
+  checks `RKnanoFW` and the header copy, then **copies code and data and
+  zeroes bss for entries 0, 1 and 2**, sets VTOR to the table at the start
+  of entry 0's data and jumps
+  ([loader disassembly](https://ap30.ensui.dev/firmware/boot_loader#what-the-loader-checks-and-loads),
+  [module table](https://ap30.ensui.dev/formats/stage3_sections#what-the-loader-loads-what-the-firmware-loads)).
+  Entry 1 is the stock boot overlay (the "module 1" boot init below);
+  entry 2 is empty in v1.7.8 and v1.8.3.
 - **Boot contract (confirmed on the device 2026-12-14):**
-  - The ROM enters through the vector table at the **start of module 0's
+  - The loader enters through the vector table at the **start of module 0's
     data section** (run address `0x03004000`), not the code's. Stock data
     starts `03004000 030563B9`; the stub at `0x030563B8` zeroes bss, sets
     VTOR = `0x03050000`, clears NVIC/SysTick and jumps through
     `[0x03050004]`. An image that overwrites the data section's first two
     words with anything else does not boot at all (no backlight). Our
     images put their own SP + reset there and set VTOR themselves.
-  - The ROM honours a larger module 0 code length in the table: with
+  - The loader honours a larger module 0 code length in the table: with
     `0x38000` (run `0x03050000..0x03088000`) every 4 KiB block was loaded,
     except blocks `0x03081000..0x03083000`, which were partly changed before
-    our code ran (most likely the ROM's own stack/buffer just above the
-    stock code end `0x0307E300`). **Keep resident code below `0x03081000`**
-    (196 KiB), stock end `0x0307E300` to be safe.
+    our code ran. That is **stock entry 1**, which the loader copies after
+    entry 0: code `0x030815C4..0x03082C68` in v1.7.8 (`0x03081A94..0x03083138`
+    in v1.8.3, i.e. 0x138 bytes past `0x03083000`), read from the stock
+    overlay's stage-3 offset, which now lies inside our own code window.
+    The installer therefore sets entry 1's code and data lengths to 0
+    (IMG `0x230` / `0x23C`). **Keep resident code below `0x03081000`** for
+    now: installs made by older installers still have entry 1 in the table,
+    and the two entry words (next point) also land in this range.
   - After the first two words, `0x03004000..` did **not** hold the data
-    section's bytes: don't rely on the ROM's data copy. Copy `.data` in our
-    own reset code (ReChord's `PowerOn_Reset` already does).
+    section's bytes. The loader does copy entry 0's data (`0x1A8A` bytes in
+    v1.7.8), but from the stock data offset (stage-3 `0x5BB8C`), which is now
+    inside our code (run `0x03082300`; `0x030827D0` in v1.8.3), so it copies
+    a slice of our image. Copy `.data` in our own reset code (ReChord's
+    `PowerOn_Reset` already does).
 - The Echo Mini uses 16-byte table entries and a separate second-stage
   loader section; the AP30 has neither. ReChord's packer can't be used as is.
 - System config block at code-section offset `0xE28`–`0x104C`, between the
@@ -369,9 +383,9 @@ bands, red on top, green, blue, each a third of the height. So:
 
 1. ~~Volume wheel~~: found, see above. Still to check: which way is up, and
    the poll rate.
-2. ~~Boot ROM contract~~: see "Boot contract" above. Still open: exactly
-   what the ROM keeps in `0x03081000..0x03083000`, and whether it copies
-   the data section at all.
+2. ~~Boot contract~~: see "Boot contract" above. `0x03081000..0x03083000`
+   is stock entry 1 (now zeroed by the installer), and the data section is
+   copied from the stock data offset.
 3. ~~Backlight~~: GPIO2.4 / PWM0, see above.
 4. ~~Power hold / power key~~: GPIO2.6 / GPIO2.5.
 5. **CS43198 bring-up:** register writes, clocks, the RT6863 enable.

@@ -23,8 +23,8 @@ fi
 make PYTHON="$PY" BOARD=ap30 CFW_BUILD_DIR="$OUT" "$OUT/rechord_ap.elf"
 
 # Module 0 load image: .vectors .text .data from 0x03050000 plus .text2 at
-# 0x03083000. objcopy zero-fills the 0x03081000..0x03083000 hole (boot ROM
-# workspace; must stay unused).
+# 0x03083000. objcopy zero-fills the 0x03081000..0x03083000 hole (where the
+# boot loader copies stock module 1 on older installs; keep it unused).
 arm-none-eabi-objcopy -O binary -j .vectors -j .text -j .data -j .text2 \
     "$OUT/rechord_ap.elf" "$OUT/aerogel_ap30.bin"
 

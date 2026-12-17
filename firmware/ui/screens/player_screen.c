@@ -473,7 +473,9 @@ static void scrub_step(int dir, unsigned held_ms)
  *   SELECT           -> play/pause.  BACK -> leave (playback continues). */
 static void player_screen_handle_event(const input_event_t *ev)
 {
+#ifndef BOARD_AP30
     int hold = settings_screen_get()->hold_vol;
+#endif
 
 #ifdef BOARD_AP30
     /* AP30 D-pad: LEFT/RIGHT click = previous/next track, hold = seek
@@ -517,23 +519,26 @@ static void player_screen_handle_event(const input_event_t *ev)
     }
     if (ev->type == KEY_UP || ev->type == KEY_DOWN) {
         if (ev->kind == INPUT_PRESS || ev->kind == INPUT_REPEAT) {
-            player_set_volume(player_get_volume() +
-                              (ev->type == KEY_UP ? 1 : -1));
+            player_set_volume(vol_add(player_get_volume(),
+                                      ev->type == KEY_UP ? 1 : -1));
             player_screen_set_volume(player_get_volume());
         }
         return;
     }
 #endif
     if (ev->kind == INPUT_REPEAT) {
+#ifndef BOARD_AP30
         if (hold == HOLD_VOL_SEEK && s_seek_dir != 0 &&
             (unsigned)(ev->now_ms - s_seek_last_ms) >= PLAYER_SEEK_RATE_MS) {
             s_seek_last_ms = ev->now_ms;
             player_seek_step(s_seek_dir);
         }
+#endif
         return;
     }
 
     switch (ev->type) {
+#ifndef BOARD_AP30          /* AP30: Up/Down/Left/Right handled above */
     case KEY_UP:
         if (s_status[0])
             break;
@@ -574,6 +579,7 @@ static void player_screen_handle_event(const input_event_t *ev)
             }
         }
         break;
+#endif
     case KEY_SELECT:
         if (ev->kind == INPUT_LONG) {
             track_info_t ti;

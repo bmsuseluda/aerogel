@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "screens.h"
+#include "vol_range.h"
 #include "theme_ui.h"
 #include "../theme.h"
 #include "../../theme/theme_runtime.h"
@@ -31,6 +32,7 @@
 #include "../internal/hal.h"
 #ifdef BOARD_AP30
 #include "../../startup/apx.h"
+#include "../../services/fs.h"
 #endif
 
 static rechord_settings_t s_settings;
@@ -91,6 +93,13 @@ static void on_select_eq(void)
 
 static void on_select_controls(void)
 {
+#ifdef BOARD_AP30
+    if (!apx_ok()) {              /* the screen lives in aerogel.apx */
+        apx_missing();
+        ui_invalidate_all();
+        return;
+    }
+#endif
     ui_push_screen(&controls_screen);
 }
 
@@ -149,6 +158,7 @@ static void on_select_bm(void)
     else
         apx_missing();
 }
+
 #endif
 
 /* AP30 headphone gain (CS43198 full scale 1 V / 2 V). */
@@ -325,6 +335,9 @@ typedef struct {
 static const setting_group_item_t s_playback_items[] = {
     { "Volume (dB)", "volume", GROUP_KEY },
     { "Gain",    0, GROUP_GAIN },
+    { "Volume knob", 0, GROUP_CONTROLS },   /* shown as dB / %, step size */
+    { "Equalizer", 0, GROUP_EQ },
+    { "Bluetooth level", 0, GROUP_BT_LEVEL },
     { "Shuffle", "shuffle", GROUP_KEY },
     { "Repeat",  "repeat_mode", GROUP_KEY },
     { "Resume",  "resume", GROUP_KEY },
@@ -332,17 +345,15 @@ static const setting_group_item_t s_playback_items[] = {
     { "Fade (ms)", "fade", GROUP_KEY },
     { "Auto-off (min)", "auto_off", GROUP_KEY },
     { "ReplayGain", "replaygain", GROUP_KEY },
-    { "Equalizer", 0, GROUP_EQ },
     { "DAC filter", 0, GROUP_FILTER },
-    { "Bluetooth level", 0, GROUP_BT_LEVEL },
     { 0, 0, GROUP_KEY },
 };
 
-/* No Theme row: the AP30 has one look (ap_ui.c boots the built-in theme). */
+/* No Theme row: the AP30 has one look (ap_ui.c boots the built-in theme).
+ * Hidden files is under System (ap_ui.c). */
 static const setting_group_item_t s_interface_items[] = {
     { "Brightness", "brightness", GROUP_KEY },
     { "Screen off (s)", "screen_off", GROUP_KEY },
-    { "Controls", 0, GROUP_CONTROLS },
     { 0, 0, GROUP_KEY },
 };
 #else
@@ -402,7 +413,7 @@ static menu_item_t s_cat_items[SETTING_CAT_COUNT];
 static menu_view_t s_view;
 static menu_model_t s_model = { "Settings", s_cat_items, SETTING_CAT_COUNT, NULL };
 
-static menu_item_t s_group_items[13];  /* AP30 Playback has 12 rows */
+static menu_item_t s_group_items[13];  /* AP30 Playback has 13 rows */
 static menu_model_t s_group_model = { "Playback", s_group_items, 0, NULL };
 static menu_view_t s_group_view;
 static int         s_group;
@@ -486,6 +497,10 @@ static void build_group_items(void)
 
 /* ---- persistence ------------------------------------------------------- */
 
+/* vol_range.h: how the level is shown and how far one step moves it. */
+int vol_show_pct;
+int vol_step_db = 1;
+
 void settings_screen_reload(void)
 {
     settings_view_defaults(&s_settings);
@@ -493,6 +508,8 @@ void settings_screen_reload(void)
         log_printf("settings: load failed, using defaults");
         settings_view_defaults(&s_settings);
     }
+    vol_show_pct = s_settings.vol_pct;
+    vol_step_db = s_settings.vol_step;
     menu_view_init(&s_view);          /* a fresh visit starts at the top */
 }
 
@@ -519,6 +536,104 @@ void settings_screen_set_hold_vol(int seek)
 {
     s_settings.hold_vol = seek ? HOLD_VOL_SEEK : HOLD_VOL_SKIP;
     settings_screen_store();
+}
+
+/* GitHub issue #2: volume shown in dB or %, and 1 / 5 / 10 dB per step. */
+void settings_screen_set_vol_show(int pct)
+{
+    s_settings.vol_pct = vol_show_pct = pct ? 1 : 0;
+    settings_screen_store();
+}
+
+void settings_screen_set_vol_step(int db)
+{
+    s_settings.vol_step = vol_step_db = (db == 5 || db == 10) ? db : 1;
+    settings_screen_store();
+}
+
+#ifdef BOARD_AP30
+/* System > Hidden files: dot-named and hidden-attribute entries in the file
+ * lists. The filter sits in fs_list_dir, so the browser's paging stays right. */
+void settings_screen_set_hidden(int hide)
+{
+    s_settings.hide_dot = hide ? 1 : 0;
+    fs_set_hide_dot(s_settings.hide_dot);
+    settings_screen_store();
+}
+
+/* System > Battery: the title row shows the icon and/or the percentage. */
+void settings_screen_set_batt_show(int mode)
+{
+    s_settings.batt_show = mode >= 0 && mode <= 2 ? mode : 0;
+    settings_screen_store();
+}
+#endif
+
+/* vol_range.h. Percent uses the volume bars' scale, rounded: -inf = 0 %,
+ * -90 dB = 1 %, 0 dB = 100 %. 92 whole-dB levels cannot show every percent,
+ * so the level nearest each multiple of 5 shows that multiple exactly (it is
+ * the level vol_add() lands on); the rest round. Still strictly increasing:
+ * the nudge is under half a level (1 dB = 1.1 %). */
+int vol_pct_of(int db)
+{
+    int a = db - VOL_OFF_DB, m;
+
+    if (db <= VOL_OFF_DB)
+        return 0;
+    if (db >= 0)
+        return 100;
+    m = (a * 200 / -VOL_OFF_DB + 5) / 10 * 5;   /* nearest multiple of 5 */
+    if ((m * -VOL_OFF_DB + 50) / 100 == a)
+        return m;
+    return (a * 200 / -VOL_OFF_DB + 1) / 2;
+}
+
+void vol_text(char *b, size_t n, int db)
+{
+    if (vol_show_pct)
+        snprintf(b, n, "%d%%", vol_pct_of(db));
+    else if (db <= VOL_OFF_DB)
+        snprintf(b, n, "-\xE2\x88\x9E dB");
+    else
+        snprintf(b, n, "%d dB", db);
+}
+
+/* One wheel / key move of `steps` (+ = louder) in the unit shown (dB or %),
+ * vol_step_db per step, landing on a multiple of the step: with 5, 73 % goes
+ * up to 75 then 80, down to 70 then 65; -23 dB goes to -20 / -25. A step
+ * down stops at the -90 dB floor before -inf. */
+int vol_add(int db, int steps)
+{
+    int u = vol_step_db, to;
+
+    if (steps == 0)
+        return db;
+    if (db > 0)
+        db = 0;
+    if (vol_show_pct) {
+        int p = vol_pct_of(db);
+
+        p = (steps > 0 ? p / u : (p + u - 1) / u) * u + steps * u;
+        if (p <= 0)
+            return VOL_OFF_DB;
+        if (p >= 100)
+            return 0;
+        to = (p * -VOL_OFF_DB + 50) / 100 + VOL_OFF_DB;
+        if (to == db)                   /* 1 % is finer than 1 dB: move */
+            to += steps > 0 ? 1 : -1;
+    } else {
+        int a = -db;                    /* attenuation; 91 = -inf */
+
+        a = (steps > 0 ? (a + u - 1) / u : a / u) * u - steps * u;
+        if (steps < 0 && db > VOL_FLOOR_DB && a > -VOL_FLOOR_DB)
+            a = -VOL_FLOOR_DB;
+        to = -a;
+    }
+    if (to < VOL_OFF_DB)
+        to = VOL_OFF_DB;
+    if (to > 0)
+        to = 0;
+    return to;
 }
 
 /* ---- theme options ----------------------------------------------------- */
@@ -616,6 +731,17 @@ void settings_screen_volume_changed(int volume_db, unsigned now_ms)
     if (volume_db > 20)
         volume_db = 20;
     s_settings.volume_db = volume_db;
+    s_flush_at_ms = now_ms + SETTINGS_FLUSH_QUIET_MS;
+    s_volume_dirty = 1;
+}
+
+/* Headphone gain flipped outside the Settings screen (USB DAC card, B key).
+ * Applied live; the save is deferred like the volume so the polled USB loop
+ * never waits on the SD card. */
+void settings_screen_set_gain(int high, unsigned now_ms)
+{
+    s_settings.hp_gain = high ? 1 : 0;
+    player_set_gain(s_settings.hp_gain);
     s_flush_at_ms = now_ms + SETTINGS_FLUSH_QUIET_MS;
     s_volume_dirty = 1;
 }

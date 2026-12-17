@@ -56,6 +56,22 @@ uint32_t font_utf8_next(const char **ps);
 int font_glyph_next(const char **ps, uint8_t g[8]);
 
 /*
+ * Title-row symbols in the Private Use Area, drawn from code (both fonts use
+ * the same 8x8 design; font12 pads it to 12 rows). One cell each:
+ *   U+E000 speaker body, U+E001 Bluetooth rune,
+ *   U+E002..E004 one to three sound waves (follow U+E000), U+E005 mute x,
+ *   U+E100 + 2*level + half: battery outline in two cells (half 0 = left,
+ *   1 = right with the nub), level 0..10 = fill.
+ * Returns 1 and fills g[8] for a symbol code point, else 0.
+ */
+#define FONT_SYM_SPK      0xE000u
+#define FONT_SYM_BT       0xE001u
+#define FONT_SYM_WAVE1    0xE002u
+#define FONT_SYM_MUTE     0xE005u
+#define FONT_SYM_BATT     0xE100u
+int font_sym8(uint32_t cp, uint8_t g[8]);
+
+/*
  * Draw an ASCII string with its top-left cell at (x, y). Opaque: cell
  * pixels get 'fg' where the glyph bit is set, 'bg' where it is clear.
  * Positions outside the surface are clipped per pixel. NULL args are no-ops.

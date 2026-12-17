@@ -1,5 +1,77 @@
 # Aerogel changelog
 
+## v1.4.0, 2026-12-17
+
+Update with the installer: **1. Install or update Aerogel**, then let it
+finish **Set up the SD card** (it copies the new `aerogel.apx`; the old one
+is refused by this firmware). No index rebuild is needed.
+
+### New
+
+- **Volume knob settings** (Settings → Playback → Volume knob), replacing
+  Interface → Controls (GitHub issue #2, suggested by Plandercozeron):
+  - **Volume shown**: dB or %. 100% = 0 dB, 1% = -90 dB, 0% = -∞, the same
+    scale as the volume bars.
+  - **Volume step**: 1, 5 or 10 per wheel click or Up/Down press, in the
+    unit shown. The level lands on a multiple of the step: with 5, 73% goes
+    up to 75% then 80%, or down to 70% then 65%. On the way down, -90 dB
+    comes before -∞.
+  - The VOL keys and Hold VOL rows are gone: they had no effect on the
+    AP30.
+- **Top bar icons.** The volume shows as a speaker with one to three waves
+  (a cross when muted), a Bluetooth mark appears while Bluetooth is on, and
+  the battery shows as an icon that fills with the charge, next to the
+  charging bolt. **Settings → System → Battery** shows the icon, the
+  percentage or both.
+- **Hidden files** (Settings → System → Hidden files, on by default). Files
+  shows no more `.Trashes`, `.Spotlight-V100`, `._` files, `System Volume
+  Information` or `$RECYCLE.BIN`: names starting with a dot and anything
+  marked hidden are left out. Choose **Show** to list them.
+- **Gain in USB DAC mode.** In USB DAC mode, **B** switches the headphone
+  gain between Low and High (the same setting as Settings → Playback →
+  Gain). The output mutes briefly while it changes. The "Idle (D-pad)" test
+  row is gone.
+
+### Changed
+
+- **Screen on returns to where you were.** Turning the screen back on no
+  longer jumps to Now Playing. While the screen is off, Now Playing still
+  takes the keys so play/pause and skip work in a pocket. Select still opens
+  Now Playing from any screen.
+- Settings → Playback now starts Volume, Gain, Volume knob, Equalizer,
+  Bluetooth level.
+- The volume no longer goes above 0 dB (the wheel could reach +20 dB, which
+  played as loud as 0 dB).
+
+### Fixed
+
+Contributed by ensui-dev and tested on a device:
+
+- **Installer:** stock module 1 is switched off in the module table. The
+  boot loader copied it over part of Aerogel's code at every boot (on
+  v1.8.3, over the theme settings code). Installs made by older installers
+  are still recognised, and Restore is unchanged.
+- **Panel and audio pins:** GPIO2.14 and GPIO2.15 are released from JTAG at
+  boot, as the stock firmware does, so the panel reset pulse and the audio
+  pin writes reach the pins without waiting for Bluetooth. The DAC is now
+  powered down (GPIO2.2) when the output turns off, and the charger's
+  "full" input (GPIO2.3) is never driven.
+- Docs: loader USB mode, internal storage vs SD card, DAC filter names.
+
+### Known issues
+
+- With 1% volume steps a few percentages are skipped (the volume has 92
+  levels of 1 dB).
+- PNG covers are stretched to a square, where JPEG covers are cropped to
+  the centre.
+- Covers inside M4A, Ogg, Opus and WAV files are not read; use a
+  `cover.jpg` in the album folder.
+- With roughly 4,900 or more tracks, the index update after USB reads every
+  file again instead of only the new ones.
+- Pairing a new Bluetooth device works most reliably if you turn Bluetooth
+  off, put the device in pairing mode, wait about 10 s, turn Bluetooth on and
+  search.
+
 ## v1.3.0, 2026-12-17
 
 Update with the installer: **1. Install or update Aerogel**, then let it

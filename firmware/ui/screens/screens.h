@@ -171,6 +171,10 @@ extern const ui_screen_t settings_screen;
 extern const ui_screen_t controls_screen;
 void settings_screen_set_vol_orient(int swapped);  /* saves immediately */
 void settings_screen_set_hold_vol(int seek);       /* saves immediately */
+void settings_screen_set_vol_show(int pct);        /* 0 dB, 1 %; saves    */
+void settings_screen_set_vol_step(int db);         /* 1 / 5 / 10; saves   */
+void settings_screen_set_hidden(int hide);         /* System; saves       */
+void settings_screen_set_batt_show(int mode);      /* 0 both,1 icon,2 pct */
 
 /* Quick settings (MENU button): Shuffle, Repeat, Playlist. The playlist view
  * lists the current queue and SELECT jumps to the chosen track. */
@@ -237,6 +241,8 @@ const menu_view_t        *settings_group_view(void);
  * once the value has been quiet for SETTINGS_FLUSH_QUIET_MS. */
 #define SETTINGS_FLUSH_QUIET_MS 800
 void settings_screen_volume_changed(int volume_db, unsigned now_ms);
+/* Headphone gain (0 low, 1 high): applies live, save deferred as for volume. */
+void settings_screen_set_gain(int high, unsigned now_ms);
 void settings_screen_flush_pending(unsigned now_ms);
 
 #endif /* RECHORD_UI_SCREENS_H */

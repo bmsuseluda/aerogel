@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "font12.h"
+#include "font.h"                   /* font_sym8: title-row symbols */
 #include "services/fs_target.h"
 
 #define F12_H      12
@@ -103,17 +104,37 @@ static const f12_ent_t *glyph(uint32_t cp)
     return e;
 }
 
+static const f12_ent_t *sym_or_glyph(uint32_t cp);
+
 int font12_advance(uint32_t cp)
 {
-    return glyph(cp)->adv;
+    return sym_or_glyph(cp)->adv;
 }
 
-/* U+26A1 (charging mark): built in, the font file has no symbols. */
+/* Built in, the font file has no symbols: U+26A1 (charging mark), and the
+ * title-row symbols of font.c (font_sym8), padded from 8 to 12 rows. */
 static const f12_ent_t k_bolt = {
     0x26A1u, 6u, 1u,
     { 0x0000, 0x1800, 0x3000, 0x6000, 0xC000, 0xF800,
       0x3000, 0x6000, 0xC000, 0x8000, 0x0000, 0x0000 }
 };
+static f12_ent_t s_sym;
+
+static const f12_ent_t *sym_or_glyph(uint32_t cp)
+{
+    uint8_t g[8];
+    unsigned r;
+
+    if (cp == 0x26A1u)
+        return &k_bolt;
+    if (!font_sym8(cp, g))
+        return glyph(cp);
+    s_sym.adv = 8u;
+    s_sym.valid = 1u;
+    for (r = 0; r < F12_H; r++)
+        s_sym.rows[r] = (uint16_t)(r >= 2u && r < 10u ? g[r - 2u] << 8 : 0u);
+    return &s_sym;
+}
 
 /* Hebrew vowel points / cantillation the font leaves out: drawn as nothing
  * (not '?'), and font_cells() counts them as zero width. */
@@ -132,7 +153,7 @@ static int is_rtl(uint32_t cp)
 static int put(const font_surface_t *dst, int pen, int y, uint32_t cp,
                uint16_t fg, uint16_t bg)
 {
-    const f12_ent_t *g = cp == 0x26A1u ? &k_bolt : glyph(cp);
+    const f12_ent_t *g = sym_or_glyph(cp);
     int r, c;
 
     if (g->adv == 0)

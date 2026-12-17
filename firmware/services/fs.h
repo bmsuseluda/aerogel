@@ -63,6 +63,14 @@ typedef int (*fs_dirent_cb)(const char *name, int is_dir);
  * negative FS_ERR_* code. Entries "." and ".." are never reported. */
 int fs_list_dir_each(const char *path, fs_dirent_cb cb);
 
+/* 1: fs_list_dir / fs_list_dir_each skip entries whose name starts with '.'
+ * (.Trashes, .Spotlight-V100, ._ AppleDouble files, .rechord) or that carry
+ * the FAT/exFAT hidden attribute (System Volume Information, $RECYCLE.BIN);
+ * indices and totals count only the visible entries. Opening such paths
+ * still works.
+ * Target only (fs_target.c); the default is 0 until the settings apply it. */
+void fs_set_hide_dot(int on);
+
 /* Canonical directory listing for the browser: pagination without loading
  * the whole directory. Fills up to `max` entries from `index`, reports how
  * many were written (*out_count) and the total entry count (*out_total).

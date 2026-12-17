@@ -52,6 +52,10 @@ void settings_defaults(settings_t *s)
     memcpy(s->dac_filter, "fast_lin", 9); /* 0x02: the bring-up default */
     memcpy(s->bt_level, "louder", 7);   /* wired level = ReChord's old behaviour */
     memcpy(s->gain, "low", 4);          /* AP30 headphone gain: low/high */
+    memcpy(s->hidden, "hide", 5);       /* dot-named entries in lists: hide/show */
+    memcpy(s->vol_show, "db", 3);       /* volume shown as db / pct */
+    memcpy(s->vol_step, "1", 2);        /* dB per wheel / key step: 1 / 5 / 10 */
+    memcpy(s->battery, "both", 5);      /* title row battery: both/icon/pct */
 }
 
 /* Copy src into dst (capacity cap), truncating safely. */
@@ -187,6 +191,14 @@ static int parse_line(char *line, settings_t *s)
         copy_value(s->bt_level, sizeof(s->bt_level), val);
     } else if (strcmp(key, "gain") == 0) {
         copy_value(s->gain, sizeof(s->gain), val);
+    } else if (strcmp(key, "hidden") == 0) {
+        copy_value(s->hidden, sizeof(s->hidden), val);
+    } else if (strcmp(key, "vol_show") == 0) {
+        copy_value(s->vol_show, sizeof(s->vol_show), val);
+    } else if (strcmp(key, "vol_step") == 0) {
+        copy_value(s->vol_step, sizeof(s->vol_step), val);
+    } else if (strcmp(key, "battery") == 0) {
+        copy_value(s->battery, sizeof(s->battery), val);
     } else if (strcmp(key, "theme_opts") == 0) {
         /* Per-theme option selections ("<id>:<digits>;..."). Opaque text: the
          * theme module owns the format, so it is stored verbatim. */
@@ -337,6 +349,14 @@ int settings_serialize_text(const settings_t *s, char *buf, unsigned long cap)
         emit(buf, cap, &pos, s->bt_level) != 0 ||
         emit(buf, cap, &pos, "\ngain=") != 0 ||
         emit(buf, cap, &pos, s->gain) != 0 ||
+        emit(buf, cap, &pos, "\nhidden=") != 0 ||
+        emit(buf, cap, &pos, s->hidden) != 0 ||
+        emit(buf, cap, &pos, "\nvol_show=") != 0 ||
+        emit(buf, cap, &pos, s->vol_show) != 0 ||
+        emit(buf, cap, &pos, "\nvol_step=") != 0 ||
+        emit(buf, cap, &pos, s->vol_step) != 0 ||
+        emit(buf, cap, &pos, "\nbattery=") != 0 ||
+        emit(buf, cap, &pos, s->battery) != 0 ||
         emit(buf, cap, &pos, "\ntheme_opts=") != 0 ||
         emit(buf, cap, &pos, s->theme_opts) != 0 ||
         emit(buf, cap, &pos, "\n") != 0) {

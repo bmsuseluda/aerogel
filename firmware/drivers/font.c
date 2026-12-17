@@ -76,6 +76,51 @@ static const uint8_t accent_rows[12][2] = {
 static const uint8_t glyph_inf[8] = { 0x00, 0x00, 0x6C, 0x92, 0x92, 0x6C, 0x00, 0x00 };
 /* U+26A1 high voltage: the charging mark beside the battery. */
 static const uint8_t glyph_bolt[8] = { 0x18, 0x30, 0x60, 0xF8, 0x30, 0x60, 0x80, 0x00 };
+/* Title-row symbols (font.h FONT_SYM_*). The speaker sits at the right of
+ * its cell so the waves cell reads as one icon: <  <)  <))  <))). */
+static const uint8_t glyph_spk[8]  = { 0x02, 0x06, 0x3E, 0x3E, 0x3E, 0x3E, 0x06, 0x02 };
+static const uint8_t glyph_bt[8]   = { 0x10, 0x18, 0x54, 0x38, 0x38, 0x54, 0x18, 0x10 };
+static const uint8_t glyph_mute[8] = { 0x00, 0x00, 0x44, 0x28, 0x10, 0x28, 0x44, 0x00 };
+static const uint8_t wave_arc[3][8] = {               /* inner, middle, outer */
+    { 0x00, 0x00, 0x80, 0x40, 0x40, 0x80, 0x00, 0x00 },
+    { 0x00, 0x20, 0x10, 0x10, 0x10, 0x10, 0x20, 0x00 },
+    { 0x08, 0x04, 0x02, 0x02, 0x02, 0x02, 0x04, 0x08 },   /* col 7 kept clear */
+};
+
+int font_sym8(uint32_t cp, uint8_t g[8])
+{
+    int r;
+
+    if (cp == FONT_SYM_SPK || cp == FONT_SYM_BT || cp == FONT_SYM_MUTE) {
+        memcpy(g, cp == FONT_SYM_SPK ? glyph_spk : cp == FONT_SYM_BT ? glyph_bt
+                                                                    : glyph_mute, 8);
+        return 1;
+    }
+    if (cp >= FONT_SYM_WAVE1 && cp < FONT_SYM_WAVE1 + 3u) {
+        unsigned n = cp - FONT_SYM_WAVE1;              /* 0..2: arcs 1..3 */
+
+        for (r = 0; r < 8; r++)
+            g[r] = (uint8_t)(wave_arc[0][r] | (n >= 1 ? wave_arc[1][r] : 0) |
+                             (n >= 2 ? wave_arc[2][r] : 0));
+        return 1;
+    }
+    if (cp >= FONT_SYM_BATT && cp < FONT_SYM_BATT + 22u) {
+        /* 16 px battery: outline cols 0..13, nub cols 14..15 (rows 3..4),
+         * fill cols 2..1+level on rows 3..4. */
+        unsigned level = (cp - FONT_SYM_BATT) >> 1, right = cp & 1u;
+        uint16_t fill = (uint16_t)(((1u << level) - 1u) << (14u - level));
+
+        for (r = 0; r < 8; r++) {
+            uint16_t b = r == 1 || r == 6 ? 0xFFFCu
+                       : r == 2 || r == 5 ? 0x8004u
+                       : r == 3 || r == 4 ? (uint16_t)(0x8007u | fill) : 0u;
+
+            g[r] = (uint8_t)(right ? b : b >> 8);
+        }
+        return 1;
+    }
+    return 0;
+}
 
 uint32_t font_utf8_next(const char **ps)
 {
@@ -162,6 +207,8 @@ static int glyph_cp(uint32_t c, uint8_t g[FONT_CELL_H])
         memcpy(g, glyph_bolt, FONT_CELL_H);
         return 1;
     }
+    if (font_sym8(c, g))                                 /* title symbols   */
+        return 1;
     if (c >= 0xA0u && c < 0x180u) {
         uint16_t m = latin_map[c - 0xA0u];
 

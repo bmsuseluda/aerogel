@@ -164,6 +164,7 @@ SECTIONS
         *bluetooth_screen.o(.text* .rodata* .data*)
         *jpeg_small.o(.text* .rodata* .data*) /* cover JPEGs; art_embed checks apx_ok() */
         *art_png.o(.text* .rodata* .data*)    /* PNG cover cache; callers check apx_ok() */
+        *controls_screen.o(.text* .rodata* .data*) /* pushed only when apx_ok() */
         . = ALIGN(4);
         _apx_load_end = .;
     } > FW_EXT
@@ -177,6 +178,7 @@ SECTIONS
         *bt_store.o(.bss* COMMON)
         *bt_hw.o(.bss* COMMON)
         *bluetooth_screen.o(.bss* COMMON)
+        *controls_screen.o(.bss* COMMON)
         . = ALIGN(4);
         _apx_bss_end = .;
     } > FW_EXT

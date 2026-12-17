@@ -13,8 +13,48 @@
 
 #include "screens.h"
 #include "../internal/hal.h"
+#include "vol_range.h"
 
 static menu_view_t s_view;
+
+#ifdef BOARD_AP30
+/* AP30 (GitHub issue #2): the wheel sets the volume, so the VOL-key rows do
+ * not apply (Hold VOL was never read here; VOL keys only swapped the D-pad
+ * in lists). Instead: how the level is shown, and the dB per wheel / key
+ * step. */
+static const char *value_vol(void)
+{
+    return vol_show_pct ? "%" : "dB";
+}
+
+/* The step is in the unit shown: 5 dB, or 5 % in percent mode. */
+static const char *value_hold(void)
+{
+    static char b[8];
+
+    snprintf(b, sizeof b, vol_show_pct ? "%d%%" : "%d dB", vol_step_db);
+    return b;
+}
+
+static void on_select_vol(void)
+{
+    settings_screen_set_vol_show(!vol_show_pct);
+    ui_invalidate_all();
+}
+
+static void on_select_hold(void)
+{
+    settings_screen_set_vol_step(vol_step_db == 1 ? 5 : vol_step_db == 5 ? 10 : 1);
+    ui_invalidate_all();
+}
+
+#define ROW_VOL  "Volume shown"
+#define ROW_HOLD "Volume step"
+#define TITLE    "Volume knob"     /* Settings > Playback > Volume knob */
+#else
+#define TITLE    "Controls"
+#define ROW_VOL  "VOL keys"
+#define ROW_HOLD "Hold VOL"
 
 static const char *value_vol(void)
 {
@@ -43,6 +83,7 @@ static void on_select_hold(void)
     settings_screen_set_hold_vol(!seek);
     ui_invalidate_all();
 }
+#endif
 
 static void controls_on_enter(void)
 {
@@ -54,10 +95,10 @@ static void controls_on_enter(void)
 static void controls_draw(void)
 {
     menu_item_t items[2] = {
-        { "VOL keys", value_vol, on_select_vol },
-        { "Hold VOL", value_hold, on_select_hold },
+        { ROW_VOL, value_vol, on_select_vol },
+        { ROW_HOLD, value_hold, on_select_hold },
     };
-    menu_model_t model = { "Controls", items, 2, NULL };
+    menu_model_t model = { TITLE, items, 2, NULL };
 
     menu_draw(&model, &s_view);
 }

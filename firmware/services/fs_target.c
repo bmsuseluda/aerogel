@@ -37,6 +37,7 @@ typedef struct {                     /* a directory entry or the root */
     uint32_t cap;                    /* allocated length: exFAT DataLength
                                       * (size = ValidDataLength); FAT: size */
     uint32_t mtime;                  /* FAT/exFAT packed date+time         */
+    uint8_t hid;                     /* FAT "hidden" attribute (0x02)      */
 } ent_t;
 
 typedef struct {                     /* directory cursor */
@@ -368,6 +369,7 @@ static int fat_dir_read(cur_t *d, ent_t *e)
             *o = '\0';
         }
         e->is_dir = (p[11] & 0x10) != 0;
+        e->hid = (p[11] & 0x02) != 0;
         e->contig = 0;
         e->clus = (d->v->type == T_FAT32 ? le16(p + 20) << 16 : 0u) | le16(p + 26);
         e->size = le32(p + 28);
@@ -444,6 +446,7 @@ static int exfat_dir_read(cur_t *d, ent_t *e)
         }
         put_utf8(e->name, s_u16, got);
         e->is_dir = (attr & 0x10u) != 0;
+        e->hid = (attr & 0x02u) != 0;
         return 1;
     }
     if (p)
@@ -547,6 +550,14 @@ static int resolve(const char *path, const vol_t **pv)
 
 /* ---- fs.h ---- */
 
+static uint8_t s_hide_dot;
+
+void fs_set_hide_dot(int on)
+{
+    s_hide_dot = on ? 1u : 0u;
+    s_lc_v = 0;                 /* resume cursor counted the other way */
+}
+
 static int list_dir_body(const char *path, uint32_t index, fs_dirent_t *out,
                          uint32_t max, uint32_t *out_count, uint32_t *out_total)
 {
@@ -585,6 +596,10 @@ static int list_dir_body(const char *path, uint32_t index, fs_dirent_t *out,
             total = index;
         }
         while (dir_read(&d, &s_ent) == 1) {
+            if (s_hide_dot && (s_ent.name[0] == '.' || s_ent.hid)) {
+                pump_dir();
+                continue;
+            }
             if (total >= index && count < max && out) {
                 memcpy(out[count].name, s_ent.name, FS_NAME_MAX);
                 out[count].is_dir = s_ent.is_dir;

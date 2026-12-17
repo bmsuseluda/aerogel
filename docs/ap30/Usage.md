@@ -4,15 +4,24 @@
 
 | Button | In lists | In Now Playing |
 |---|---|---|
-| D-pad Up / Down | Move | Short: volume. Hold Up: next track. Hold Down: previous track (or restart if past 3 s) |
-| D-pad Right / **A** | Open / select | A: play / pause. Hold A: add to or remove from favourites |
-| D-pad Left / **B** | Back | Back |
+| D-pad Up / Down | Move | Volume (one step per press, repeats while held) |
+| D-pad Right / **A** | Open / select | Right: next track, hold to fast-forward. A: play / pause. Hold A: add to or remove from favourites |
+| D-pad Left / **B** | Back | Left: previous track, hold to rewind. B: back |
 | **Select** | Jump to Now Playing | |
 | **Start** | Quick settings | Quick settings |
 | Volume wheel | Volume, everywhere (with an on-screen overlay) | Volume |
 | Power | Short press: screen off / on. Hold: switch off | |
 
-A setting (`hold_vol = seek` in `/.rechord/rechord.cfg`, also in Settings) makes holding Up/Down seek instead of skipping tracks.
+**Settings → Playback → Volume knob** sets how the volume is shown and how
+far one step moves it:
+
+- **Volume shown**: `dB` (0 dB down to -90 dB, then -∞) or `%` (100% = 0 dB,
+  1% = -90 dB, 0% = -∞; the same scale as the volume bars).
+- **Volume step**: 1, 5 or 10 per wheel click or Up/Down press, in the unit
+  shown (dB or %). The level lands on a multiple of the step: with 5, 73%
+  goes up to 75% then 80%, or down to 70% then 65% (and -23 dB to -20 /
+  -25 dB). On the way down, -90 dB (1%) comes before -∞. The volume has
+  92 levels (1 dB each), so with 1% steps a few percentages are skipped.
 
 ## Home
 
@@ -20,9 +29,15 @@ A setting (`hold_vol = seek` in `/.rechord/rechord.cfg`, also in Settings) makes
 |---|---|
 | Now Playing | The current track, with art, format (e.g. `24/96`, `DSD64`), position, shuffle and repeat |
 | Library | All Songs, Playlists, Bookmarks, Albums, Artists, Genres, Years, Album Artists, Composers, Favourites, Recently / Most played. An artist (or album artist) opens their albums first, with **All songs** at the top |
-| Files | Browse the SD card folders. Opening a track queues its folder |
+| Files | Browse the SD card folders. Opening a track queues its folder. Names starting with `.` (`.Trashes`, `.Spotlight-V100`, `._` files, `.rechord`) and hidden items (`System Volume Information`, `$RECYCLE.BIN`) are left out; **Settings → System → Hidden files → Show** lists them |
 | Settings | Bluetooth, playback (resume, bookmarks, shuffle, repeat, DAC options), interface, system |
 | Games | Game Boy games from the `Games` folder on the SD card (see below) |
+
+The top bar shows a Bluetooth mark while Bluetooth is on, the volume as a
+speaker with one to three waves (a cross when muted), and the battery: a
+charging bolt on USB power, a battery icon that fills with the charge, and
+the percentage. **Settings → System → Battery** shows the icon, the
+percentage or both.
 
 ## Quick settings (Start)
 
@@ -143,7 +158,9 @@ When you plug a USB cable into a running player, it asks:
 
 - **USB DAC**: the AP30 becomes a USB sound card (UAC2, up to 24-bit/192 kHz).
   Windows 10/11, macOS and Linux need no driver. On the PC, pick the output
-  called **"Aerogel USB DAC"**. The wheel still controls volume. Unplug or
+  called **"Aerogel USB DAC"**. The wheel still controls volume. **B**
+  switches the headphone gain between Low and High (the same setting as
+  Settings → Gain; the output mutes briefly while it changes). Unplug or
   hold Power to leave.
 - **USB storage**: the SD card shows up as a drive on the PC. Eject it in
   the OS before you unplug.

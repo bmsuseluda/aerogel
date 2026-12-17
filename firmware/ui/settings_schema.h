@@ -64,6 +64,10 @@ typedef struct rechord_settings {
     int  dac_filter;                  /* key "dac_filter" (0..4 index)      */
     int  bt_level;                    /* key "bt_level"   (0=std, 1=louder) */
     int  hp_gain;                     /* key "gain"       (0=low, 1=high)   */
+    int  hide_dot;                    /* key "hidden"     (1=hide, 0=show)  */
+    int  vol_pct;                     /* key "vol_show"   (0=db, 1=pct)     */
+    int  vol_step;                    /* key "vol_step"   (1, 5 or 10 dB)   */
+    int  batt_show;                   /* key "battery" (0 both,1 icon,2 pct) */
 } rechord_settings_t;
 
 typedef enum setting_kind {

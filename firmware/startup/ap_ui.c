@@ -723,11 +723,19 @@ static void out_service(unsigned now)
 
 /* ---- BRNOMT-75: display off / Hold ------------------------------------ */
 
+/* Now Playing was put on top only because the screen went dark (see
+ * screen_sleep): the wake takes it off again, so the user comes back to the
+ * screen they left. Select (KEY_PLAYING) keeps it, as a real request. */
+static int s_np_auto;
+
 static void screen_wake(void)
 {
     if (!s_screen_off)
         return;
     s_screen_off = 0;
+    if (s_np_auto && ui_top_screen() == &player_screen && ui_stack_depth() > 1)
+        ui_pop_screen();
+    s_np_auto = 0;
     s_input_ms = ap_ms();        /* a wake restarts the screen timeout */
     s_player_ms = 0;             /* force a Now Playing sync on wake */
     bt_link_set_display(1, (unsigned long)ap_ms());
@@ -761,9 +769,12 @@ static void screen_sleep(void)
 {
     if (s_screen_off)
         return;
-    /* Never bury the USB chooser: it needs an answer. */
-    if (!s_hold && ui_top_screen() != &usb_choice_screen)
+    /* Never bury the USB chooser: it needs an answer. Dark, the transport
+     * keys must reach the player; screen_wake() undoes this. */
+    if (!s_hold && ui_top_screen() != &usb_choice_screen) {
+        s_np_auto = ui_top_screen() != &player_screen;
         now_playing_bring_to_front();
+    }
     s_screen_off = 1;
     bt_link_set_display(0, (unsigned long)ap_ms());
     backlight_off();
@@ -1217,7 +1228,6 @@ static void dac_volume_row(void)
     flush_row(4);
 }
 
-extern int usb_dac_sleep;            /* drivers/usb_dac_rknanoc.c */
 static int s_dac_key_down;
 
 /* Live stream format: "192 kHz 24-bit HS" (rate set by the PC). */
@@ -1240,9 +1250,9 @@ static void dac_format_row(void)
     kv(1, "Format", b);
 }
 
-static void dac_idle_row(void)
+static void dac_gain_row(void)
 {
-    kv(3, "Idle (D-pad)", usb_dac_sleep ? "sleep" : "busy");
+    kv(3, "Gain (B)", settings_screen_get()->hp_gain ? "High" : "Low");
 }
 
 static int usb_dac_step(void)
@@ -1262,14 +1272,15 @@ static int usb_dac_step(void)
             s_dac_row_lo = 8 + 1 * 14;
     }
 
-    /* Any D-pad key flips the idle mode (hiss A/B test). The row is drawn
-     * into the framebuffer and flushed row by row like the volume row. */
+    /* B flips the headphone gain (Low / High). The row is drawn into the
+     * framebuffer and flushed row by row like the volume row. The switch
+     * mutes and re-powers the output stage, so expect a short gap. */
     if (keys_scan_take(&adc, &pwr)) {
-        int down = adc < 1000;
+        int down = input_map_adc(adc) == KEY_BACK;
 
         if (down && !s_dac_key_down) {
-            usb_dac_sleep = !usb_dac_sleep;
-            dac_idle_row();
+            settings_screen_set_gain(!settings_screen_get()->hp_gain, ap_ms());
+            dac_gain_row();
             s_dac_row_ms = (ap_ms() - 300u) | 1u;   /* redraw rows 3..4 now */
             if (s_dac_row_lo > 8 + 3 * 14)
                 s_dac_row_lo = 8 + 3 * 14;
@@ -1278,12 +1289,8 @@ static int usb_dac_step(void)
     }
 
     if (steps != 0) {
-        int db = s_dac_db + steps;
+        int db = vol_add(s_dac_db, steps);
 
-        if (db < VOL_OFF_DB)
-            db = VOL_OFF_DB;
-        if (db > 0)
-            db = 0;
         if (db != s_dac_db) {
             s_dac_db = db;
             usb_dac_set_user_db(db);
@@ -1344,7 +1351,7 @@ static void usb_dac_entry(void)
     kv(2, "On the PC", "pick \"ReChord\" as output");
 #endif
 #ifdef BOARD_AP30
-    dac_idle_row();
+    dac_gain_row();
     dac_volume_row();
 #else
     kv(3, "Player", "paused");
@@ -1830,7 +1837,38 @@ static void cdc_overlay_run(void)
  * index maintenance) lives here. Same list mechanics as every other menu, but
  * with its own view: the shared menu_screen holds ONE model/view, so pushing it
  * twice would clobber the root's cursor. */
+#ifdef BOARD_AP30
+/* Hidden files: names starting with '.' and hidden-attribute entries
+ * (.Trashes, System Volume Information, ...) in the file lists. */
+static const char *hidden_text(void)
+{
+    return settings_screen_get()->hide_dot ? "Hide" : "Show";
+}
+
+static void hidden_toggle(void)
+{
+    settings_screen_set_hidden(!settings_screen_get()->hide_dot);
+}
+
+/* Battery in the title row: Both -> Icon -> Percent -> Both. */
+static const char *batt_text(void)
+{
+    int m = settings_screen_get()->batt_show;
+
+    return m == 1 ? "Icon" : m == 2 ? "Percent" : "Both";
+}
+
+static void batt_cycle(void)
+{
+    settings_screen_set_batt_show((settings_screen_get()->batt_show + 1) % 3);
+}
+#endif
+
 static const menu_item_t k_sys_items[] = {
+#ifdef BOARD_AP30
+    { "Hidden files",  hidden_text, hidden_toggle },
+    { "Battery",       batt_text,   batt_cycle },
+#endif
 #if AP_DEBUG_TOOLS
     { "DAC test",      NULL,       dac_test_run },
     { "USB console",   NULL,       usb_console_run },
@@ -1901,18 +1939,54 @@ static void open_system(void) { ui_push_screen(&system_screen_entry); }
 /* ---- root menu ---------------------------------------------------------- */
 /* Title-row status (BRNOMT-72/83): volume, plus the battery approximation when
  * the gauge answers (Li-ion curve, 0..100 %). */
+/* One UTF-8 Private Use code point (U+E000..U+EFFF: 3 bytes). */
+static char *put_sym(char *p, unsigned cp)
+{
+    *p++ = (char)0xEE;
+    *p++ = (char)(0x80u | (cp >> 6 & 0x3Fu));
+    *p++ = (char)(0x80u | (cp & 0x3Fu));
+    return p;
+}
+
+/* Title row (font.h FONT_SYM_*): [Bluetooth] speaker+waves level
+ * [bolt][battery icon][percent]. The waves follow the level: mute x at
+ * -inf, then one to three (<) <)) <))) by thirds); the battery fills in 10
+ * steps. System > Battery picks the icon, the percentage or both. */
 static const char *vol_status(void)
 {
-    static char buf[32];
+    static char buf[48];
     int pct = battery_percent();
-    unsigned at = 0;
+    int v = vol_pct_of(player_get_volume());
+    int show = settings_screen_get()->batt_show;
+    char *p = buf;
 
-    if (s_bt_ui >= 2)                  /* connected to a Bluetooth device */
-        at = (unsigned)snprintf(buf, sizeof buf, "BT ");
-    vol_text(buf + at, sizeof buf - 9 - at, player_get_volume());
-    if (pct >= 0)                      /* bolt (U+26A1) while the cable feeds it */
-        snprintf(buf + strlen(buf), sizeof buf - strlen(buf), " %s%d%%",
-                 usb_cable() ? "\xE2\x9A\xA1" : "", pct);
+    if (s_bt_ui >= 1) {                /* Bluetooth is on */
+        p = put_sym(p, FONT_SYM_BT);
+        *p++ = ' ';
+    }
+    p = put_sym(p, FONT_SYM_SPK);
+    p = put_sym(p, v == 0 ? FONT_SYM_MUTE
+                          : FONT_SYM_WAVE1 + (v > 66) + (v > 33));
+    *p++ = ' ';                        /* same gap as battery icon -> % */
+    vol_text(p, 16, player_get_volume());
+    p += strlen(p);
+    if (pct >= 0) {
+        *p++ = ' ';
+        if (usb_cable()) {             /* bolt (U+26A1) while the cable feeds it */
+            memcpy(p, "\xE2\x9A\xA1", 3);
+            p += 3;
+        }
+        if (show != 2) {
+            unsigned lvl = (unsigned)(pct + 5) / 10u;
+
+            p = put_sym(p, FONT_SYM_BATT + 2u * (lvl > 10u ? 10u : lvl));
+            p = put_sym(p, FONT_SYM_BATT + 2u * (lvl > 10u ? 10u : lvl) + 1u);
+        }
+        if (show != 1)
+            p += snprintf(p, (size_t)(buf + sizeof buf - p), "%s%d%%",
+                          show == 0 ? " " : "", pct);
+    }
+    *p = '\0';
     return buf;
 }
 
@@ -2297,6 +2371,14 @@ static void player_state_changed(int ev, void *user)
 static void vol_nav_apply(input_event_t *ev)
 {
     const ui_screen_t *top = ui_top_screen();
+#ifdef BOARD_AP30
+    /* No VOL keys row on the AP30 (issue #2): never swapped, so an old saved
+     * "swapped" the user can no longer undo is ignored. */
+    if ((ev->type == KEY_UP || ev->type == KEY_DOWN) && top != 0 &&
+        top != &player_screen && top->theme_keys && theme_ui_active())
+        ev->type = theme_ui_vol_key(ev->type, 0);
+}
+#else
     int swapped = settings_screen_get()->vol_orient == VOL_ORIENT_SWAPPED;
 
     if (ev->type != KEY_UP && ev->type != KEY_DOWN)
@@ -2310,6 +2392,7 @@ static void vol_nav_apply(input_event_t *ev)
     if (swapped)
         ev->type = (ev->type == KEY_UP) ? KEY_DOWN : KEY_UP;
 }
+#endif
 
 void ap_ui_loop(void)
 {
@@ -2378,6 +2461,9 @@ void ap_ui_loop(void)
     player_set_dac_filter(settings_screen_get()->dac_filter); /* 0..4 index */
     player_set_bluetooth_level(settings_screen_get()->bt_level);
     player_set_gain(settings_screen_get()->hp_gain);
+#ifdef BOARD_AP30
+    fs_set_hide_dot(settings_screen_get()->hide_dot);
+#endif
     display_set_brightness(settings_screen_get()->brightness);
     player_screen_set_volume(player_get_volume());
     s_volume_seen = player_get_volume();
@@ -2482,7 +2568,7 @@ void ap_ui_loop(void)
             int steps = wheel_take();
 
             if (steps != 0 && !s_hold) {
-                player_set_volume(player_get_volume() + steps);
+                player_set_volume(vol_add(player_get_volume(), steps));
                 player_screen_set_volume(player_get_volume());
                 s_idle_ms = now;
                 s_input_ms = now;
@@ -2614,6 +2700,7 @@ void ap_ui_loop(void)
                  * per physical press; never over the USB chooser). */
                 if (ev.kind != INPUT_PRESS)
                     continue;
+                s_np_auto = 0;             /* asked for: keep it on wake */
                 if (s_screen_off)
                     screen_wake();
                 if (ui_top_screen() != &usb_choice_screen)

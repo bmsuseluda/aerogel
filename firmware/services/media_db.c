@@ -124,13 +124,21 @@ int media_db_begin(void *buf, uint32_t bytes)
 
     if (fs_truncate(media_db_slot_path(s_build_slot)) != FS_OK)
         return FS_ERR_IO;
-    /* Reserve the header sector; media_db_end() patches it in. */
+    /* Reserve the header sector; media_db_end() patches it in. Zeros come
+     * from the (still unused) record buffer, not a 512-byte const table:
+     * FW_CODE is full. */
     {
-        static const uint8_t zero[MEDIA_HDR_BYTES] = { 0 };
+        uint32_t n = bytes < MEDIA_HDR_BYTES ? bytes : MEDIA_HDR_BYTES;
+        uint32_t left = MEDIA_HDR_BYTES;
 
-        if (fs_append(media_db_slot_path(s_build_slot), zero,
-                      MEDIA_HDR_BYTES) != FS_OK)
-            return FS_ERR_IO;
+        memset(s_buf, 0, n);
+        while (left != 0u) {
+            uint32_t k = left < n ? left : n;
+
+            if (fs_append(media_db_slot_path(s_build_slot), s_buf, k) != FS_OK)
+                return FS_ERR_IO;
+            left -= k;
+        }
     }
     s_build_count = 0;
     s_build_crc = 0;

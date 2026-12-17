@@ -65,7 +65,7 @@ Memory map (see `firmware/firmware_ap30.ld`, `firmware/bb/bb.ld` and
 | Region | Range | Use |
 |---|---|---|
 | FW_CODE | `0x03050000–0x03081000` | AP `.vectors .text .data` |
-| (hole) | `0x03081000–0x03083000` | boot ROM workspace, overwritten at boot. Must stay unused |
+| (hole) | `0x03081000–0x03083000` | stock module 1, copied here by the boot loader on installs made by older installers. Keep unused for now |
 | FW_CODE2 | `0x03083000–0x03088000` | AP `.text2` (theme, art, JPEG) |
 | BCODE | `0x01000000–0x01014000` | Core B code (80 KB) |
 | file rings | `0x01014000–0x01020000` | file read-ahead, 32 + 16 KB |

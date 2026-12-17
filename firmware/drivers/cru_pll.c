@@ -61,10 +61,17 @@ void ap_clock_set_200mhz(void)
 {
     uint32_t delay;
 
+#ifndef BOARD_AP30
     /* 200 MHz needs VDD_CORE = 1.20 V first: GPIO2A3 is the DCDC feedback
      * select (SDK VDD_VoltageAdjust_Set(SCU_DCOUT_120)). */
     dac_gpio_out(2, 3, 1);
     delay_loops(4000);
+#else
+    /* AP30: GPIO2.3 is the charger's "full" status INPUT (stock polls it,
+     * high = full), not a DCDC feedback select: never drive it. (This
+     * write was already a no-op here because dac_gpio_out() ignores every
+     * pin on the AP30; the guard keeps it so if that ever changes.) */
+#endif
 
     __asm__ volatile("cpsid i" ::: "memory");
 

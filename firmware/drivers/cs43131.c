@@ -483,6 +483,11 @@ void dac_output_off(void)
     dac_gpio_input(1, 1);
     dac_gpio_input(1, 2);
     dac_gpio_input(1, 3);
+    /* DAC power off (stock player exit: ..., GPIO2.14 = 1, GPIO2.2 = 0).
+     * With GPIO2.2 low the CS43198 stops answering and comes back with
+     * reset values; configure() runs the full bring-up after this
+     * (s_dac_ready = 0), which raises GPIO2.2 again before any I2C. */
+    ap30_gpio_out(2, 2, 0);
     return;
 #endif
     dac_gpio_out(2, 0, 1);              /* hardware mute ON                */

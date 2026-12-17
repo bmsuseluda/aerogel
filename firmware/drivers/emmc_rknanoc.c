@@ -264,7 +264,8 @@ int emmc_init(void)
         return -11;
     s_sectors = ext_csd[212 / 4];           /* SEC_COUNT */
 #ifdef BOARD_AP30
-    /* AP30: 480 MB part, SEC_COUNT 0xF0000 (maskrom rfi: 983040). */
+    /* AP30: 480 MB part, 0xF0000 sectors (loader rfi: 983040). Not reached
+     * on the AP30: the part is an SD NAND, which ignores CMD1 (-3 above). */
     if (s_sectors < 0x80000u)
         return -12;
     /* Bus width is not traced on the AP30: try 8, then 4, then 1 bit and
@@ -339,10 +340,12 @@ static int raw_write(uint32_t lba, uint32_t count, const void *buf)
     int ret, r;
 
 #ifdef BOARD_AP30
-    /* AP30: writes only inside the user FAT32 volume (MBR at maskrom LBA
-     * 0x83000, ~214 MB, ap30/docs/HARDWARE.md). fw1/fw2 and the IDB all
-     * end below 0x22000, so a floor under AP30_WRITE_MIN means the layout
-     * probe went wrong: refuse everything, including emmc_fw_write(). */
+    /* AP30: writes only inside the user FAT32 volume (MBR at loader LBA
+     * 0x83000 = physical 0x85000 on one unit, 0x84000 on another; ~214 MB,
+     * docs/ap30/Hardware.md). The IDB (physical 0..0x1FFF, the boot loader:
+     * never write it) and fw1/fw2 all end below 0x22000, so a floor under
+     * AP30_WRITE_MIN means the layout probe went wrong: refuse everything,
+     * including emmc_fw_write(). */
 #define AP30_WRITE_MIN 0x40000u
     if (s_write_floor < AP30_WRITE_MIN || lba < s_write_floor)
         return -40;
@@ -594,8 +597,8 @@ int sd_read(uint32_t lba, uint32_t count, void *buf)
 
 #ifdef BOARD_AP30
 /* SD block write (CMD24/CMD25 + CMD12), then CMD13 until the card is back in
- * TRAN. The AP30's internal storage is raw NAND behind the closed Rockchip
- * FTL, so Aerogel keeps its files on the card. Bounds = the card. */
+ * TRAN. The AP30's internal storage (an SD NAND on the EMMC host) has no
+ * driver yet, so Aerogel keeps its files on the card. Bounds = the card. */
 int sd_write(uint32_t lba, uint32_t count, const void *buf)
 {
     uint32_t arg, i;
@@ -670,8 +673,13 @@ int emmc_layout(uint32_t *user_start)
 
 #ifdef BOARD_AP30
     /* AP30: no IDB walk. The user volume's MBR sits on a 1 MiB boundary
-     * (backup: absolute LBA 0x85000); the search starts at AP30_WRITE_MIN so
-     * nothing in the firmware area can ever become the write floor. */
+     * (backup: absolute LBA 0x85000; 0x84000 on a unit whose IDB system
+     * zone is 60 MiB, not 62); the search starts at AP30_WRITE_MIN so
+     * nothing in the firmware area can ever become the write floor.
+     * Caution: the stock reserved partition before the user volume can hold
+     * a stale MBR + FAT32 (one unit: absolute LBA 0x73000), which this scan
+     * would take first. Stock computes the start instead: 0x2000 + IDB
+     * system zone + 200 MiB. */
     (void)b;
     for (uint32_t lba = 0x40000u; lba < s_sectors; lba += 0x800u) {
         if (is_volume_start(lba)) {

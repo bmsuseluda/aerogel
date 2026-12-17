@@ -14,8 +14,8 @@ The analysis scripts and the disassembly are not part of this repository
 |---|---|---|
 | SoC | Rockchip RKnanoC/D, 2× Cortex-M3, same SDK as Snowsky Echo Mini | static |
 | Maskrom | `2207:262D`, entered with D-pad Right + Power while on USB | **confirmed** |
-| Storage | Samsung, 480 MB (983,040 sectors); maskrom can read 974,848 | **confirmed** |
-| fw1 / fw2 | maskrom LBA 0 = fw1 (= IMG bytes 0..0x1BFFFFF); fw2 at LBA 0xF800 | **confirmed** |
+| Storage | SD NAND (marked `TM3F4GUAI`, Titan Micro TM3F series), SD 2.0 protocol on the EMMC host; 480 MB (983,040 sectors), the loader's LBAs cover 974,848 | **confirmed** (size; protocol: see below) |
+| fw1 / fw2 | loader LBA 0 = fw1 (= IMG bytes 0..0x1BFFFFF); fw2 at LBA 0xF800 on this unit (0xF000 on others, see below) | **confirmed** |
 | Panel | JADARD **JD9853** (240×320), 296 lines used, x offset 24 | static |
 | Panel bus | SoC LCD controller (VOP) at `0x60070000`, 8-bit 8080, DMA for frames | static |
 | Panel reset | GPIO2.15, active low | static |
@@ -66,19 +66,39 @@ The analysis scripts and the disassembly are not part of this repository
 
 ## Internal user volume
 
-From the maskrom backup: an MBR at maskrom LBA `0x83000` with one FAT32
-partition (type `0x0B`, start +64, 438208 sectors ≈ 214 MB, "MSDOS5.0"),
-running to the end of the readable area (974848). Everything that holds
-firmware (IDB, fw1, fw2) ends below maskrom LBA `0x20000`.
+From the backup read over the loader's USB mode: an MBR at loader LBA
+`0x83000` (physical sector `0x85000`) with one FAT32 partition (type
+`0x0B`, start +64, 438208 sectors ≈ 214 MB, "MSDOS5.0"), running to the end
+of the readable area (974848). Loader LBA = physical sector − `0x2000`; the
+IDB area with the boot loader (physical `0..0x1FFF`) is outside the
+loader's LBA range. Between fw2 and the user volume sits the stock
+reserved partition (settings, favourites, media-library database).
 
-**The storage is not eMMC.** On the device, the Echo Mini eMMC bring-up
-(DW-MMC `0x60030000`, same pinmux and clocks as the stock SDK code at
-`0x03061004`) never gets an answer to CMD1 (`emmc_init` -3). 480 MB with
-128 KB blocks and 2 KB pages (maskrom `rfi`) points to a 4 Gbit Samsung
-NAND behind Rockchip's closed FTL (the stock modules reference SFC
-`0x60060000`); the sectors above are the FTL's logical view. No driver
-yet, so Aerogel keeps its files on the SD card: `/Internal/…` resolves to
-the card (`fs_target.c`), with block writes through `sd_write()`.
+**The layout differs between units.** The stock firmware takes the
+"system zone" size from IDB sector 1 (+0x02, in MiB), puts fw2 at half of
+it and the user volume 200 MiB after it. This unit's IDB says 62 MiB (fw2
+at loader LBA `0xF800`, user MBR at `0x83000`); another unit reads 60 MiB
+(`0xF000` / `0x82000`). Read the size from the device rather than
+hard-coding the offsets. The reserved partition can also hold a stale MBR
++ FAT32 from an older layout (one unit: loader LBA `0x71000`), so a scan
+for the first volume start can stop there
+([flash layout](https://ap30.ensui.dev/formats/idb_and_flash_layout)).
+
+**The storage is an SD NAND, not eMMC and not raw NAND.** The chip is an
+8-pad LGA marked `TM3F4GUAI` (a Titan Micro TM3F-series SD NAND) and speaks
+the **SD 2.0 protocol** on the EMMC host (DW-MMC `0x60030000`): it answers
+CMD8 and ACMD41 and reports OCR CCS = 0 (standard capacity, so byte
+addressing) and a 1/4-bit bus. That is why the Echo Mini eMMC bring-up
+(same pinmux and clocks as the stock SDK code at `0x03061004`) never gets
+an answer to CMD1 (`emmc_init` -3): SD cards ignore CMD1. The stock driver
+auto-detects SD vs MMC and takes the SD path; the controller inside the
+chip does the flash management, so the sectors above are the card's own.
+The loader's `rfi` answer ("Samsung", block and page sizes) is a
+placeholder, not read from the chip
+([storage](https://ap30.ensui.dev/hardware/storage#internal-storage-sd-nand-on-the-emmc-controller)).
+No driver yet, so Aerogel keeps its files on the SD card: `/Internal/…`
+resolves to the card (`fs_target.c`), with block writes through
+`sd_write()`.
 
 ## Display
 

@@ -167,6 +167,18 @@ $(OVL_DIR)/gb.bin: $(OVL_DIR)/gb.elf ap30/tools/ovl_pack.py
 	$(OBJCOPY) -O binary $< $(OVL_DIR)/gb.raw
 	$(PYTHON) ap30/tools/ovl_pack.py $(OVL_DIR)/gb.raw $@ 16 gb
 
+# PNG cover decoder: not a codec either (IPC_C_GAME, ARG = 17). Static
+# buffers only, so it links with the game's script (control block at the end).
+OVL_PNG_SRCS := firmware/ovl/png/ovl_png.c firmware/libc/mem.c firmware/libc/str.c
+
+$(OVL_DIR)/png.elf: $(OVL_PNG_SRCS) firmware/ovl/gb/gb.ld firmware/player/ovl_abi.h
+	@$(MKDIR_P) $(OVL_DIR)
+	$(CC) $(OVL_CFLAGS) -O2 -T firmware/ovl/gb/gb.ld $(OVL_PNG_SRCS) -lgcc \
+	    -Wl,--gc-sections -Wl,--no-warn-rwx-segments -Wl,-Map,$(OVL_DIR)/png.map -o $@
+$(OVL_DIR)/png.bin: $(OVL_DIR)/png.elf ap30/tools/ovl_pack.py
+	$(OBJCOPY) -O binary $< $(OVL_DIR)/png.raw
+	$(PYTHON) ap30/tools/ovl_pack.py $(OVL_DIR)/png.raw $@ 17 png
+
 # $(call ovl_rule,name,id,sources,extra-cflags)
 define ovl_rule
 $(OVL_DIR)/$(1).elf: $(3) firmware/ovl/ovl.ld firmware/player/ovl_abi.h
@@ -185,7 +197,7 @@ $(eval $(call ovl_rule,opus,7,$(OVL_OPUS_SRCS),$(OVL_OPUS_CFLAGS)))
 $(eval $(call ovl_rule,mp3,8,$(OVL_MP3_SRCS),$(OVL_MP3_CFLAGS)))
 
 OVL_BINS := $(OVL_DIR)/alac.bin $(OVL_DIR)/aac.bin $(OVL_DIR)/vorbis.bin \
-    $(OVL_DIR)/opus.bin $(OVL_DIR)/mp3.bin $(OVL_DIR)/gb.bin
+    $(OVL_DIR)/opus.bin $(OVL_DIR)/mp3.bin $(OVL_DIR)/gb.bin $(OVL_DIR)/png.bin
 .PHONY: codecs
 codecs: $(OVL_BINS)
 

@@ -175,6 +175,7 @@ AP_SERVICE_SRCS := \
   firmware/services/media_query.c \
   $(if $(filter ap30,$(BOARD)),,firmware/services/art_pack.c) \
   firmware/services/art_embed.c \
+  $(if $(filter ap30,$(BOARD)),firmware/services/art_png.c) \
   firmware/services/jpeg_small.c \
   $(if $(filter ap30,$(BOARD)),firmware/services/ap30_stubs.c,firmware/services/fw_update.c) \
   firmware/services/fs_target.c \

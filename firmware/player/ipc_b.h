@@ -276,4 +276,12 @@ int ipc_b_game_start(const char *rom);
 /* Ask the game to quit, wait (bounded) for Core B, close the ring. */
 void ipc_b_game_stop(void);
 
+/* PNG cover (art_png.c): decode the PNG at byte `off` of `path` on Core B
+ * (png.bin) into `dst`, 112x112 RGB565. Only while nothing plays: returns
+ * -2 at once while a track plays (try again later), -1 on failure (logged)
+ * or while a game runs, 0 with the pixels in `dst`. A PAUSED stream is
+ * closed first (the player's resume rebuilds it at the same position).
+ * Blocks for the decode. */
+int ipc_b_art_png(const char *path, uint32_t off, uint32_t len, uint16_t *dst);
+
 #endif /* RECHORD_IPC_B_H */

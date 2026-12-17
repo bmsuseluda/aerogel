@@ -18,6 +18,8 @@ corresponding source is in that repository.
   mp3.bin     libmad 0.15.1b MPEG audio decoder (GNU GPL version 2 or later)
               Copyright (C) 2000-2004 Underbit Technologies, Inc.
               The GPL text is in the repository (firmware/ovl/mp3/libmad/COPYING).
+  png.bin     PNG cover decoder: Aerogel's own code (GPL-3.0), no third-party
+              code (firmware/ovl/png/ovl_png.c).
 
 ---------------------------------------------------------------------
 libopus (opus.bin)

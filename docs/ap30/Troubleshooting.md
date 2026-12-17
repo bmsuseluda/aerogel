@@ -95,8 +95,13 @@ release as the firmware.
 
 ### No album art
 
-Only JPEG covers are shown. If the file has a PNG cover, put a `cover.jpg`
-(baseline JPEG, about 500×500) in the album folder.
+- **PNG cover:** it appears the first time you pause or stop that track (or
+  after **Rebuild index** while stopped). Check that
+  `.rechord/codecs/png.bin` is on the card (**Set up the SD card**).
+- **M4A, Ogg, Opus or WAV:** covers inside these files are not read. Put a
+  `cover.jpg` (baseline JPEG, about 500×500) in the album folder.
+- An MP3 tag written with ID3 "unsynchronisation" or a compressed picture
+  frame is not read. Re-save the tag (e.g. in Mp3tag) or add a `cover.jpg`.
 
 ### Chinese / Japanese / Korean text shows as boxes
 

@@ -127,7 +127,7 @@ SECTIONS
         *apx.o(.text* .rodata*)               /* aerogel.apx loader */
         *bt_proto.o(.text* .rodata*)          /* Bluetooth frames (core) */
         *bt_gate.o(.text* .rodata*)           /* Bluetooth gate to aerogel.apx */
-        *crash_record.o(.text* .rodata*)      /* crash text (cold; v67 room for ID3v2.2) */
+        /* crash_record.o back in FW_CODE: room here for PNG covers in art_embed */
         *media_scan.o(.text* .rodata*)        /* index walk (cold; room for diagnostics) */
         . = ALIGN(4);
     } > FW_CODE2
@@ -147,6 +147,7 @@ SECTIONS
         *bt_hw.o(.text* .rodata* .data*)
         *bluetooth_screen.o(.text* .rodata* .data*)
         *jpeg_small.o(.text* .rodata* .data*) /* cover JPEGs; art_embed checks apx_ok() */
+        *art_png.o(.text* .rodata* .data*)    /* PNG cover cache; callers check apx_ok() */
         . = ALIGN(4);
         _apx_load_end = .;
     } > FW_EXT

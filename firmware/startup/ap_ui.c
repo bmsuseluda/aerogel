@@ -35,6 +35,7 @@
 #include "services/input.h"
 #include "services/art_pack.h"
 #include "services/art_embed.h"
+#include "services/art_png.h"
 #include "services/eq_profile.h"
 #include "services/output_mem.h"
 #include "services/bt_link.h"
@@ -2983,6 +2984,14 @@ void ap_ui_loop(void)
          * the key-table CRC and a binary search (a handful of sectors). It
          * never runs with the panel off; the current track is looked up once
          * on wake. */
+#ifdef BOARD_AP30
+        /* PNG covers: reload once the index refilled the thumbnail buffer,
+         * or once playback stopped or paused with a cover still to decode
+         * (Core B is free only then; a paused stream is rebuilt on resume). */
+        if (apx_ok() && art_png_reload(player_get_state() == PLAYER_STOPPED ||
+                                       player_get_state() == PLAYER_PAUSED))
+            s_art_dirty = 1;
+#endif
         if (s_art_dirty && !s_screen_off) {
             track_info_t ti;
 

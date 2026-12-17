@@ -1,5 +1,41 @@
 # Aerogel changelog
 
+## v1.3.0, 2026-12-17
+
+Update with the installer: **1. Install or update Aerogel**, then let it
+finish **Set up the SD card** (it copies the new `codecs/png.bin`). After
+updating, run **Settings → System → Rebuild index** once while nothing plays
+so every PNG cover is prepared.
+
+### New
+
+- **PNG album covers.** Covers stored as PNG (embedded in FLAC, MP3, DSF or
+  DFF, or a `cover.png` / `folder.png` in the album folder) now show. The
+  player has no memory to spare for a PNG decoder, so the decode core decodes
+  each PNG cover once, while playback is paused or stopped or while the
+  library is indexed, and keeps the result in `.rechord/ARTCACHE` (about
+  3 MB, created by the player). After that the cover shows straight away,
+  like a JPEG.
+  - The first time a track with a new PNG cover plays, its cover appears
+    when you pause. Pressing play then continues from the same spot.
+  - Rebuild index (or the automatic update after USB) prepares PNG covers
+    ahead of time when nothing is playing.
+  - Large covers take a few seconds, once per album.
+- **Covers in older MP3 tags.** Pictures in ID3v2.2 tags (PIC frames) are
+  now found, JPEG or PNG.
+
+### Known issues
+
+- PNG covers are stretched to a square, where JPEG covers are cropped to
+  the centre. This only shows on covers that are far from square.
+- Covers inside M4A, Ogg, Opus and WAV files are not read; use a
+  `cover.jpg` in the album folder.
+- With roughly 4,900 or more tracks, the index update after USB reads every
+  file again instead of only the new ones.
+- Pairing a new Bluetooth device works most reliably if you turn Bluetooth
+  off, put the device in pairing mode, wait about 10 s, turn Bluetooth on and
+  search.
+
 ## v1.2.2, 2026-12-16
 
 Stable release: everything in the v1.2.1 test below, plus the index fix.

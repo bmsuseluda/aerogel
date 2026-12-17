@@ -10,7 +10,7 @@
 #                                                 (Library, playlists, quick
 #                                                 settings, games); must match
 #                                                 aerogel_ap30.bin
-#     sd/.rechord/codecs/*.bin                    ALAC/AAC/Vorbis/Opus/MP3 decoders, Game Boy
+#     sd/.rechord/codecs/*.bin                    ALAC/AAC/Vorbis/Opus/MP3 decoders, Game Boy, PNG covers
 #     README.txt  LICENSE.txt
 #
 # Inputs (environment):
@@ -35,7 +35,7 @@ cp "$FONT12" "$D/sd/.rechord/FONT12.BIN"
 cp "$ROOT/ap30/sd/FONT12-OFL.txt" "$D/sd/.rechord/FONT12-OFL.txt"
 cp "$ROOT/ap30/sd/FONT12-HEBREW.txt" "$D/sd/.rechord/FONT12-HEBREW.txt"
 cp "$ROOT/build/ap30/aerogel.apx" "$D/sd/.rechord/aerogel.apx"
-for c in alac aac vorbis opus mp3 gb; do
+for c in alac aac vorbis opus mp3 gb png; do
     cp "$ROOT/build/ap30/codecs/$c.bin" "$D/sd/.rechord/codecs/"
 done
 cp "$ROOT/ap30/sd/CODECS-LICENSES.txt" "$D/sd/.rechord/codecs/LICENSES.txt"

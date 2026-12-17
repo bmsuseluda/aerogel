@@ -50,6 +50,12 @@
  * never by OPEN (outside OVL_ID_FIRST..LAST on purpose). */
 #define OVL_ID_GB     16u
 
+/* Not a codec either: the PNG cover decoder (png.bin). Started like the game
+ * (IPC_C_GAME with ARG = OVL_ID_PNG) while no track plays; it decodes one PNG
+ * from the file ring to a 112x112 RGB565 thumbnail, publishes it in its
+ * control block (ovl_art_ctl_t, same place as the game's) and returns NULL. */
+#define OVL_ID_PNG    17u
+
 /* Services the resident Core B image lends an overlay. */
 typedef struct
 {
@@ -85,6 +91,7 @@ static inline const char *ovl_name(uint32_t id)
     case OVL_ID_OPUS:   return "opus";
     case OVL_ID_MP3:    return "mp3";
     case OVL_ID_GB:     return "gb";
+    case OVL_ID_PNG:    return "png";
     default:            return 0;
     }
 }
@@ -144,6 +151,31 @@ typedef struct
     volatile uint32_t restore;          /* AP: 1 = st was loaded, resume it */
     volatile uint32_t reset;            /* AP: 1 = restart the cartridge    */
 } ovl_game_ctl_t;
+
+/* PNG cover control block (png.bin), at OVL_GAME_CTL. The AP zeroes it, sets
+ * off/len and state = ART_ST_BUSY, then sends IPC_C_GAME with ARG =
+ * OVL_ID_PNG; B serves the file ring offset `off` as the PNG's first byte. */
+#define OVL_ART_SIDE    112u
+#define ART_ST_BUSY     0xFFFFFFFFu
+#define ART_ST_DONE     3u     /* out = OVL_ART_SIDE^2 RGB565 pixels       */
+#define ART_ST_ERROR    4u     /* error = ART_ERR_*                        */
+
+#define ART_ERR_MEM     1u     /* overlay does not fit under the block    */
+#define ART_ERR_READ    2u     /* file ring short / seek failed           */
+#define ART_ERR_FORMAT  3u     /* not a PNG, or a chunk is malformed      */
+#define ART_ERR_SIZE    4u     /* wider / taller than the decoder takes   */
+#define ART_ERR_DATA    5u     /* zlib / filter data corrupt              */
+
+typedef struct
+{
+    volatile uint32_t state;            /* B: ART_ST_*                      */
+    volatile uint32_t error;            /* B: ART_ERR_* with ART_ST_ERROR   */
+    volatile uint32_t off;              /* AP: file offset of the PNG       */
+    volatile uint32_t len;              /* AP: PNG bytes (informational)    */
+    volatile uint32_t out;              /* B: address of the pixels         */
+    volatile uint32_t w;                /* B: source width  (log)           */
+    volatile uint32_t h;                /* B: source height (log)           */
+} ovl_art_ctl_t;
 
 /* CRC-32 (IEEE, reflected), bitwise: small, used once per load. */
 static inline uint32_t ovl_crc32(const uint8_t *p, uint32_t n)

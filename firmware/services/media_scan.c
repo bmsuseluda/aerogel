@@ -34,6 +34,10 @@
 
 #include "../player/codec.h"
 #include "../player/tags.h"
+#ifdef BOARD_AP30
+#include "art_png.h"
+#include "../startup/apx.h"
+#endif
 
 /* Depth cap (levels below a volume root) and the explicit traversal stack. */
 #define SCAN_DEPTH_MAX 8
@@ -248,6 +252,10 @@ static int add_file(const char *rel, uint32_t size, uint32_t mtime)
         return FS_OK;                  /* cannot key it: skip (unreachable) */
     memset(&meta, 0, sizeof meta);
     (void)tags_read_file(full, &meta, 0);  /* 0 = no tags: filename fallback */
+#ifdef BOARD_AP30
+    if (apx_ok())
+        art_png_index(full);               /* PNG cover -> ARTCACHE (Core B) */
+#endif
 
     memset(&r, 0, sizeof r);
     copy_field(r.path, sizeof r.path, rel);

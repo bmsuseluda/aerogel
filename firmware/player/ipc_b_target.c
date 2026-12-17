@@ -469,6 +469,8 @@ static void publish_prescan(void)
 }
 
 /* ---- Game Boy (player/ovl_abi.h OVL_ID_GB) -------------------------------- */
+static int s_game_on;                   /* a game owns Core B */
+
 int ipc_b_game_start(const char *rom)
 {
     ovl_game_ctl_t *c = (ovl_game_ctl_t *)OVL_GAME_CTL;
@@ -490,11 +492,14 @@ int ipc_b_game_start(const char *rom)
         return -3;
     sh_set(IPC_C_RING, 0);
     dmb();
+    CTRL[IPC_C_ARG] = OVL_ID_GB;        /* B picks the overlay from ARG */
+    dmb();
     seq = cmd_start(IPC_C_GAME);
     if (b_wait_ack(seq, 500UL) != 0) {
         bfs_close();
         return -1;
     }
+    s_game_on = 1;
     return 0;
 }
 
@@ -510,6 +515,73 @@ void ipc_b_game_stop(void)
         bfs_poll();
     bfs_close();
     s_ovl_loaded = 0;
+    s_game_on = 0;
+}
+
+/* ---- PNG cover (player/ovl_abi.h OVL_ID_PNG) ------------------------------ */
+int ipc_b_art_png(const char *path, uint32_t off, uint32_t len, uint16_t *dst)
+{
+    ovl_art_ctl_t *c = (ovl_art_ctl_t *)OVL_GAME_CTL;
+    unsigned long t0, last;
+    uint32_t rd, st;
+
+    if (s_game_on)
+        return -1;                      /* a game owns B */
+    if (g_state != IPC_B_OFF) {
+        if (!g_paused)
+            return -2;                  /* a track plays: try later */
+        /* Paused (the AP30's usual "stopped"): end the paused stream. The
+         * player keeps its position, and its resume rebuilds the stream
+         * there when ipc_b_pause(0) finds B down (player_play). */
+        log_printf("art: paused stream closed for a PNG cover");
+        (void)ipc_b_stop();
+    }
+    if (b_ensure_core() != 0 || b_wait_ack(cmd_start(IPC_C_CLOSE), 300UL) != 0)
+        return -1;
+    s_ovl_loaded = 0;                   /* png.bin takes the overlay RAM */
+    s_preload_valid = 0;                /* and ends a warm start */
+    s_b_decodes = 0;
+    bfs_close();
+    if (ovl_load(OVL_ID_PNG) != 0)
+        return -1;
+    memset((void *)c, 0, sizeof *c);
+    c->off = off;
+    c->len = len;
+    c->state = ART_ST_BUSY;
+    if (bfs_open(path) != 0)
+        return -1;
+    sh_set(IPC_C_RING, 0);
+    CTRL[IPC_C_ARG] = OVL_ID_PNG;
+    dmb();
+    st = ART_ST_BUSY;
+    if (b_wait_ack(cmd_start(IPC_C_GAME), 500UL) == 0) {
+        /* Serve the ring until B publishes; a decode that stops reading for
+         * 3 s (or runs 20 s) is stuck: reset Core B so playback recovers. */
+        t0 = last = log_now_ms();
+        rd = bfs_read_pos();
+        while ((st = c->state) == ART_ST_BUSY) {
+            unsigned long now = log_now_ms();
+
+            bfs_poll();
+            if (bfs_read_pos() != rd) {
+                rd = bfs_read_pos();
+                last = now;
+            }
+            if (now - last > 3000UL || now - t0 > 20000UL) {
+                ap_core_b_stop();
+                break;
+            }
+        }
+        log_printf("art: png %lux%lu st %lu err %lu %lu ms",
+                   (unsigned long)c->w, (unsigned long)c->h, (unsigned long)st,
+                   (unsigned long)c->error, log_now_ms() - t0);
+    }
+    bfs_close();
+    if (st != ART_ST_DONE || c->out < OVL_BASE ||
+        c->out + OVL_ART_SIDE * OVL_ART_SIDE * 2u > OVL_GAME_CTL)
+        return -1;
+    memcpy(dst, (const void *)c->out, OVL_ART_SIDE * OVL_ART_SIDE * 2u);
+    return 0;
 }
 
 /* Hard start: A opens the track into ring 0, then asks B to open it. */

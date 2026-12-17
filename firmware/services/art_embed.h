@@ -16,4 +16,13 @@ int art_embed_ok(void);
 /* ART_EMBED_SIDE x ART_EMBED_SIDE RGB565 rows, or NULL when none. */
 const uint16_t *art_embed_pixels(void);
 
+#define ART_PIC_JPEG 1
+#define ART_PIC_PNG  2
+
+/* Where the track's embedded cover is: ART_PIC_* with *off / *len, or -1. */
+int art_embed_locate(const char *path, uint32_t *off, uint32_t *len);
+/* The thumbnail buffer as scratch (the index decodes PNG covers into it);
+ * drops the shown cover. */
+uint16_t *art_embed_buf(void);
+
 #endif /* RECHORD_SERVICES_ART_EMBED_H */

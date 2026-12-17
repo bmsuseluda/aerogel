@@ -33,7 +33,8 @@ Rockchip RKnanoD chip). `GPL-3.0`
   See [Formats](docs/ap30/Formats.md) for the full list.
 - **Hi-res path.** A dual-core design: Core B decodes, the main core drives
   the CS43198 DAC. Gapless playback within one format, and bit-exact PCM.
-- **Album art.** Embedded JPEG covers, with `cover.jpg` / `folder.jpg` as a fallback.
+- **Album art.** Embedded JPEG and PNG covers, with `cover.jpg` / `folder.jpg`
+  (or `.png`) as a fallback.
 - **Chinese, Japanese and Korean text** in titles and tags, using an optional
   12 px font on the SD card.
 - **USB.** USB storage (read/write the SD card from your PC) and a
@@ -79,8 +80,10 @@ Rockchip RKnanoD chip). `GPL-3.0`
   supported.
 - **FLAC blocks up to 16384 samples** (every common encoder setting).
   32768-sample blocks are refused.
-- **Album art is JPEG only.** Embedded PNG covers are skipped, so put a
-  `cover.jpg` in the album folder. Progressive JPEGs show at reduced detail.
+- **PNG covers appear after a pause or an index run.** The PNG decoder needs
+  the decode core, so a PNG cover is decoded once while playback is paused or
+  stopped (or while the library is indexed) and cached; after that it shows
+  straight away. Progressive JPEGs show at reduced detail.
 - **Bluetooth is SBC only** (no aptX, AAC or LDAC), sending only: the player
   cannot receive audio from a phone.
 - **USB storage runs at full speed (12 Mbit/s)**, so copying lots of music is

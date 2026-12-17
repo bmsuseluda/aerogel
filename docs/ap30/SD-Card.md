@@ -34,12 +34,13 @@ SD card
 │   ├── FONT12.BIN        optional CJK font (from the release zip)
 │   ├── FONT12-OFL.txt    its license
 │   ├── aerogel.apx       Library, playlists, quick settings, games (from the release zip)
-│   ├── codecs/           ALAC, AAC, Vorbis, Opus, MP3 decoders, Game Boy (from the release zip)
-│   │   ├── alac.bin  aac.bin  vorbis.bin  opus.bin  mp3.bin  gb.bin
+│   ├── codecs/           ALAC, AAC, Vorbis, Opus, MP3 decoders, Game Boy, PNG covers (from the release zip)
+│   │   ├── alac.bin  aac.bin  vorbis.bin  opus.bin  mp3.bin  gb.bin  png.bin
 │   │   └── LICENSES.txt
 │   ├── rechord.cfg       settings            (written by the player)
 │   ├── state             resume position     (written by the player)
 │   ├── INDEX.A, INDEX.B  library index       (written by the player)
+│   ├── ARTCACHE          PNG cover cache     (written by the player)
 │   └── LOG               diagnostic log      (written by the player)
 ├── Playlists/            M3U / M3U8 playlists
 ├── Games/                Game Boy ROMs (.gb)
@@ -94,14 +95,21 @@ but don't appear under Artists or Albums.
 
 For each track Aerogel uses the first of these that it finds:
 
-1. a JPEG embedded in the file (a FLAC PICTURE block, or an ID3 APIC frame in
-   MP3, DSF or DFF);
-2. `cover.jpg` in the same folder;
-3. `folder.jpg` in the same folder.
+1. a JPEG or PNG embedded in the file (a FLAC PICTURE block, or an ID3 APIC /
+   PIC frame in MP3, DSF or DFF; the front cover wins when there are several);
+2. `cover.jpg`, then `folder.jpg`, in the same folder;
+3. `cover.png`, then `folder.png`, in the same folder.
 
-PNG covers are skipped, so add a `cover.jpg`. Baseline JPEG gives the best
-quality. Progressive JPEG works but is shown at reduced detail. About
-500×500 pixels is plenty, since the screen is 296×240.
+JPEG covers are decoded every time a track starts. PNG covers are decoded
+once, on the decode core, and kept in `.rechord/ARTCACHE` (about 3 MB, made
+by the player the first time). The decode core is free only while nothing
+plays, so a new PNG cover appears when you pause or stop, or when the library
+is indexed (**Rebuild index** while stopped prepares every PNG cover at
+once). Large PNGs take a few seconds, once.
+
+Baseline JPEG gives the best quality. Progressive JPEG works but is shown at
+reduced detail. PNG covers up to 8192 pixels wide work, in any colour type.
+About 500×500 pixels is plenty, since the screen is 296×240.
 
 ## Fallbacks
 

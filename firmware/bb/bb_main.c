@@ -188,7 +188,7 @@ static const codec_t *codec_by_id(uint32_t id)
     return &codec_wav;
 }
 
-static int s_game;                  /* IPC_C_GAME acknowledged, run it */
+static int s_game;                  /* IPC_C_GAME acknowledged: overlay id */
 
 static void handle_command(void)
 {
@@ -262,7 +262,8 @@ static void handle_command(void)
         }
         workbuf_release(WORKBUF_OWNER_OVL);
         CTRL[IPC_C_BSTATE] = IPC_BS_IDLE;
-        s_game = 1;
+        /* ARG picks the overlay: the PNG cover decoder, else the game. */
+        s_game = CTRL[IPC_C_ARG] == OVL_ID_PNG ? (int)OVL_ID_PNG : (int)OVL_ID_GB;
         break;
     case IPC_C_CLOSE:
         if (s_codec != 0) {
@@ -459,9 +460,11 @@ void bb_reset(void)
         if (s_game) {
             /* The gb overlay's entry runs the game until the AP sets quit
              * in its control block, then returns NULL (ovl_start releases
-             * the work buffer). */
+             * the work buffer); png.bin decodes one cover and returns. */
+            uint32_t id = (uint32_t)s_game;
+
             s_game = 0;
-            (void)ovl_start(OVL_ID_GB);
+            (void)ovl_start(id);
             continue;
         }
 

@@ -14,12 +14,14 @@
 #include "jpeg_small.h"
 #ifdef BOARD_AP30
 #include "../startup/apx.h"     /* AP30: the JPEG decoder runs from aerogel.apx */
+#include "art_png.h"            /* AP30: PNG covers (cache + Core B), apx too */
 #define ART_JPG_READY() apx_ok()
 #else
 #define ART_JPG_READY() 1
 #endif
 
-static uint16_t s_img[ART_EMBED_SIDE * ART_EMBED_SIDE];
+/* 4-byte aligned: the card reads/writes it in whole sectors (ARTCACHE). */
+static uint16_t s_img[ART_EMBED_SIDE * ART_EMBED_SIDE] __attribute__((aligned(4)));
 static int s_ok;
 
 typedef struct {
@@ -66,12 +68,15 @@ static int read_exact(fs_file_t *f, void *buf, uint32_t n)
     return fs_read(f, buf, n) == (long)n ? 0 : -1;
 }
 
-/* Offset + length of the chosen JPEG inside the file; -1 = none. */
+/* Kind of the picture the finders chose (art_embed.h ART_PIC_*). */
+static int s_kind;
+
+/* Offset + length of the chosen JPEG/PNG inside the file; -1 = none. */
 static int find_picture(fs_file_t *f, uint32_t *off, uint32_t *len)
 {
     uint8_t h[8];
     uint32_t pos = 4, best_off = 0, best_len = 0;
-    int best_front = 0, blocks;
+    int best_front = 0, blocks, png;
 
     if (read_exact(f, h, 4) != 0 || memcmp(h, "fLaC", 4) != 0)
         return -1;
@@ -103,13 +108,15 @@ static int find_picture(fs_file_t *f, uint32_t *off, uint32_t *len)
                         read_exact(f, h, 4) == 0) {
                         dlen = be32(h);
                         p += 4;
-                        if ((strcmp((char *)mime, "image/jpeg") == 0 ||
+                        png = strcmp((char *)mime, "image/png") == 0;
+                        if ((png || strcmp((char *)mime, "image/jpeg") == 0 ||
                              strcmp((char *)mime, "image/jpg") == 0) &&
                             dlen > 0u && p + dlen <= pos + blen &&
                             (best_len == 0u || (ptype == 3u && !best_front))) {
                             best_off = p;
                             best_len = dlen;
                             best_front = ptype == 3u;
+                            s_kind = png ? ART_PIC_PNG : ART_PIC_JPEG;
                         }
                     }
                 }
@@ -131,42 +138,56 @@ static uint32_t ss32(const uint8_t *p)          /* ID3 synchsafe */
     return (uint32_t)p[0] << 21 | (uint32_t)p[1] << 14 | (uint32_t)p[2] << 7 | p[3];
 }
 
-/* JPEG cover from an ID3v2.3/2.4 tag at `base` (APIC frame): the first
- * front cover (type 3) wins, else the first JPEG. */
+/* Cover from an ID3v2.2/2.3/2.4 tag at `base` (PIC / APIC frame): the first
+ * front cover (type 3) wins, else the first JPEG or PNG. */
 static int find_id3_picture(fs_file_t *f, uint32_t base, uint32_t *off,
                             uint32_t *len)
 {
     uint8_t h[10], b[96];
-    uint32_t pos, end, best_off = 0, best_len = 0;
+    uint32_t pos, end, best_off = 0, best_len = 0, hl;
     int ver, best_front = 0, frames;
 
     if (fs_seek(f, (long)base) != (long)base || read_exact(f, h, 10) != 0 ||
-        memcmp(h, "ID3", 3) != 0 || (h[3] != 3 && h[3] != 4) || (h[5] & 0xC0))
+        memcmp(h, "ID3", 3) != 0 || h[3] < 2 || h[3] > 4 || (h[5] & 0xC0))
         return -1;
     ver = h[3];
+    hl = ver == 2 ? 6u : 10u;                    /* v2.2: 3-byte id + size */
     end = base + 10 + ss32(h + 6);
-    for (pos = base + 10, frames = 0; pos + 10 <= end && frames < 128; frames++) {
+    for (pos = base + 10, frames = 0; pos + hl <= end && frames < 128; frames++) {
         uint32_t fsz, body;
+        int pic;
 
-        if (fs_seek(f, (long)pos) != (long)pos || read_exact(f, h, 10) != 0 ||
+        if (fs_seek(f, (long)pos) != (long)pos || read_exact(f, h, hl) != 0 ||
             h[0] == 0)
             break;
-        fsz = ver == 4 ? ss32(h + 4) : be32(h + 4);
-        body = pos + 10;
+        if (ver == 2) {
+            fsz = (uint32_t)h[3] << 16 | (uint32_t)h[4] << 8 | h[5];
+            pic = memcmp(h, "PIC", 3) == 0;
+        } else {
+            fsz = ver == 4 ? ss32(h + 4) : be32(h + 4);
+            pic = memcmp(h, "APIC", 4) == 0 && h[9] == 0;
+        }
+        body = pos + hl;
         if (fsz > end - body)
             break;
-        if (memcmp(h, "APIC", 4) == 0 && h[9] == 0 && fsz > 4u) {
-            uint32_t n = fsz < sizeof b ? fsz : sizeof b, i = 1, m;
-            int enc, jpeg;
+        if (pic && fsz > 6u) {
+            uint32_t n = fsz < sizeof b ? fsz : sizeof b, i = 1;
+            int enc, jpeg, png;
 
             if (read_exact(f, b, n) != 0)
                 break;
             enc = b[0];
-            m = i;
-            while (i < n && b[i])
-                i++;
-            jpeg = i - m >= 4u && (memcmp(b + i - 4, "jpeg", 4) == 0 ||
+            if (ver == 2) {                      /* 3-char image format */
+                png = (b[1] | 0x20) == 'p' && (b[2] | 0x20) == 'n';
+                jpeg = (b[1] | 0x20) == 'j';
+                i = 3;                           /* picture type is b[4] */
+            } else {
+                while (i < n && b[i])
+                    i++;
+                jpeg = i >= 5u && (memcmp(b + i - 4, "jpeg", 4) == 0 ||
                                    memcmp(b + i - 3, "jpg", 3) == 0);
+                png = i >= 4u && memcmp(b + i - 3, "png", 3) == 0;
+            }
             if (i + 2u < n) {
                 int ptype = b[i + 1];
 
@@ -180,11 +201,12 @@ static int find_id3_picture(fs_file_t *f, uint32_t base, uint32_t *off,
                         i++;
                     i += 1;
                 }
-                if (jpeg && i < n && i < fsz &&
+                if ((jpeg || png) && i < n && i < fsz &&
                     (best_len == 0u || (ptype == 3 && !best_front))) {
                     best_off = body + i;
                     best_len = fsz - i;
                     best_front = ptype == 3;
+                    s_kind = png ? ART_PIC_PNG : ART_PIC_JPEG;
                 }
             }
         }
@@ -251,12 +273,22 @@ static int has_ext(const char *path, const char *ext)
     return 1;
 }
 
-/* Decode [off, off+len) of an open file; closes it. */
-static int decode_from(fs_file_t *f, uint32_t off, uint32_t len)
+/* Decode [off, off+len) of an open file (`path`); closes it. A PNG goes to
+ * the cover cache / Core B decoder (art_png.c, in aerogel.apx). */
+static int decode_from(fs_file_t *f, const char *path, uint32_t off, uint32_t len)
 {
     src_t s;
     int rc = JPG_ERR_DATA;
 
+    if (s_kind == ART_PIC_PNG) {
+        fs_close(f);
+#ifdef BOARD_AP30
+        if (ART_JPG_READY())
+            rc = art_png_get(path, off, len, s_img);
+#endif
+        s_ok = rc == 0;
+        return s_ok ? 0 : -1;
+    }
     if (ART_JPG_READY() && fs_seek(f, (long)off) == (long)off) {
         s.f = f;
         s.pos = off;
@@ -268,37 +300,63 @@ static int decode_from(fs_file_t *f, uint32_t off, uint32_t len)
     return s_ok ? 0 : rc;
 }
 
-/* The track's own cover (FLAC PICTURE / ID3 APIC, JPEG only). */
-static int load_embedded(const char *path)
+/* The track's own cover (FLAC PICTURE / ID3 PIC/APIC, JPEG or PNG): the file,
+ * open, with *off and *len set and s_kind; NULL = none. */
+static fs_file_t *locate(const char *path, uint32_t *off, uint32_t *len)
 {
     fs_file_t *f;
-    uint32_t off, len;
     int flac = has_ext(path, ".flac"), dff = has_ext(path, ".dff"), rc;
     long base;
 
     if (!flac && !dff && !has_ext(path, ".dsf") && !has_ext(path, ".mp3"))
-        return -1;
+        return 0;
     f = fs_open_read(path);
     if (f == 0)
-        return -1;
+        return 0;
+    s_kind = 0;
     if (flac) {
-        rc = find_picture(f, &off, &len);
+        rc = find_picture(f, off, len);
     } else {
         base = id3_base(f, dff);
-        rc = base < 0 ? -1 : find_id3_picture(f, (uint32_t)base, &off, &len);
+        rc = base < 0 ? -1 : find_id3_picture(f, (uint32_t)base, off, len);
     }
     if (rc != 0) {
         fs_close(f);
-        return -1;
+        return 0;
     }
-    return decode_from(f, off, len);
+    return f;
 }
 
-/* Fallback: cover.jpg / folder.jpg next to the track (embedded PNG covers and
- * untagged albums). */
+int art_embed_locate(const char *path, uint32_t *off, uint32_t *len)
+{
+    fs_file_t *f = path != 0 ? locate(path, off, len) : 0;
+
+    if (f == 0)
+        return -1;
+    fs_close(f);
+    return s_kind;
+}
+
+uint16_t *art_embed_buf(void)
+{
+    s_ok = 0;                    /* the caller overwrites the shown cover */
+    return s_img;
+}
+
+static int load_embedded(const char *path)
+{
+    uint32_t off, len;
+    fs_file_t *f = locate(path, &off, &len);
+
+    return f != 0 ? decode_from(f, path, off, len) : -1;
+}
+
+/* Fallback: cover / folder .jpg / .png next to the track (untagged albums,
+ * or a cover the tag does not carry). */
 static int load_folder(const char *path)
 {
-    static const char *const k_names[] = { "cover.jpg", "folder.jpg" };
+    static const char *const k_names[] = { "cover.jpg", "folder.jpg",
+                                           "cover.png", "folder.png" };
     char p[256];
     size_t d = strlen(path);
     unsigned i;
@@ -314,7 +372,8 @@ static int load_folder(const char *path)
         memcpy(p, path, d);
         memcpy(p + d, k_names[i], n + 1);
         f = fs_open_read(p);
-        if (f != 0 && decode_from(f, 0, 0x7FFFFFFFu) == 0)
+        s_kind = i >= 2u ? ART_PIC_PNG : ART_PIC_JPEG;
+        if (f != 0 && decode_from(f, p, 0, 0x7FFFFFFFu) == 0)
             return 0;
     }
     return -1;

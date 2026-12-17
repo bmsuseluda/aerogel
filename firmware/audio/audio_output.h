@@ -96,12 +96,12 @@ void audio_output_set_volume_db(int db);
 void audio_output_set_volume_db_now(int db);
 int  audio_output_volume_step(int db, int max_codes);  /* 1 = more to go */   /* no ramp: USB DAC loop */
 
-/* DAC reconstruction filter, CS43131 PCM filter MAP 0x090000. `filter` is
- * an index into dac_filters[] (dac_filter.h): Fast-Lin 0x02, Slow-Lin 0x42,
- * Fast-Min 0x82, Slow-Min 0xC2, NOS 0x22. Index 0 is the value the bring-up
- * has always used. Applied live when the DAC is up and again by every
- * configure(); it changes the DAC's filter only — the PCM path and the
- * bit-exact sample stream are untouched. */
+/* DAC reconstruction filter, CS43131 / CS43198 PCM filter MAP 0x090000.
+ * `filter` is an index into dac_filters[] (dac_filter.h): Fast-Min 0x02,
+ * Fast-Lin 0x42, Slow-Min 0x82, Slow-Lin 0xC2, NOS 0x22. Index 0 is the
+ * value the bring-up has always used. Applied live when the DAC is up and
+ * again by every configure(); it changes the DAC's filter only — the PCM
+ * path and the bit-exact sample stream are untouched. */
 void audio_output_set_filter(int filter);
 
 /* AP30 headphone gain: 0 = Low (1 V full scale), 1 = High (2 V, +6 dB).

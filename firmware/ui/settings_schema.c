@@ -186,7 +186,7 @@ void settings_view_defaults(rechord_settings_t *s)
     s->replaygain_mode = 3; /* BRNOMT-106: auto (shuffle->track, album->album) */
     s->vol_orient = VOL_ORIENT_NORMAL;
     s->hold_vol = HOLD_VOL_SKIP;
-    s->dac_filter = 0;      /* Fast-Lin = the 0x02 bring-up value */
+    s->dac_filter = 0;      /* Fast-Min = the 0x02 bring-up value */
     s->bt_level = 1;        /* Louder = the wired level ReChord always sent */
     s->hp_gain = 0;         /* AP30: low gain (1 V full scale) */
 }

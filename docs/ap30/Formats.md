@@ -1,7 +1,8 @@
 # Formats
 
-The DAC (Cirrus CS43198) accepts 44.1, 48, 88.2, 96, 176.4 and 192 kHz at
-16 to 32 bits. Every decoder outputs PCM at the file's own rate, with no
+Aerogel plays 44.1, 48, 88.2, 96, 176.4 and 192 kHz at 16 to 32 bits
+(192 kHz is the RKnanoD's I2S limit; the Cirrus CS43198 DAC itself accepts
+32 to 384 kHz). Every decoder outputs PCM at the file's own rate, with no
 resampling. Lower rates such as 22.05 or 32 kHz are untested.
 
 ## Supported
@@ -77,7 +78,7 @@ Limits of these formats:
 | Multichannel ALAC/AAC/Vorbis/Opus | | Mono and stereo only |
 | DST-compressed DFF | `.dff` | Not planned |
 | WavPack, APE, MQA, WMA | | Not planned |
-| PCM above 192 kHz | any | Not possible: the DAC's limit is 192 kHz |
+| PCM above 192 kHz | any | Not possible: the RKnanoD's I2S stops at 192 kHz |
 | Float WAV/AIFF | `.wav`, `.aif` | Not supported. Convert to 24-bit integer |
 
 Files with unsupported extensions are hidden from the library. Opening one

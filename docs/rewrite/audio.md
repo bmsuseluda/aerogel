@@ -301,12 +301,15 @@ audio/audio_output.c    -- audio_output_t controller: format coordination
   0xFF -> 0x00 with the stock's soft ramp. Hardware attenuation is
   available for coarse user volume; ReplayGain stays DSP-scaled.
 - **DAC reconstruction filter** (`audio_output_set_filter`, from EchoPod):
-  Settings → Playback → **DAC filter** writes the CS43131 PCM filter
-  `MAP 0x090000`. The five hardware values and their audiophile names live in
-  the pure `audio/dac_filter.c` table: **Fast-Lin** `0x02`, **Slow-Lin**
-  `0x42`, **Fast-Min** `0x82`, **Slow-Min** `0xC2`, **NOS** `0x22`.
-  Fast-Lin is the value the bring-up always wrote, so it is the default
-  (`dac_filter=fast_lin`). The choice is cached in `audio_output.c`,
+  Settings → Playback → **DAC filter** writes the CS43131 / CS43198 PCM
+  filter `MAP 0x090000`. The five hardware values and their audiophile names
+  live in the pure `audio/dac_filter.c` table: **Fast-Min** `0x02`,
+  **Fast-Lin** `0x42`, **Slow-Min** `0x82`, **Slow-Lin** `0xC2`, **NOS**
+  `0x22` (bit 7 = slow roll-off, bit 6 = phase-compensated / linear phase,
+  0 = low latency / minimum phase; CS43198 DS1156 §7.5.2). Fast-Min is the
+  value the bring-up always wrote, so it is the default
+  (`dac_filter=fast_lin`, an identifier kept from earlier builds, see
+  below). The choice is cached in `audio_output.c`,
   re-written by every `configure()` (the BEFORE_MONO block) and rewritten live
   on both chips by one `dac_map_write()` when the user cycles it. It selects
   the DAC's interpolation/decimation response only — no PCM processing and no
@@ -320,7 +323,10 @@ audio/audio_output.c    -- audio_output_t controller: format coordination
   text line free, so it never overlaps the last row. Theme skins keep their
   own layout and show the value text (the name) only.
 
-  `RECHORD.CFG` stores the named identifier. The loader also accepts the
+  `RECHORD.CFG` stores the named identifier. The identifiers
+  (`fast_lin` = 0x02, `slow_lin` = 0x42, `fast_min` = 0x82, `slow_min` =
+  0xC2, `nos` = 0x22) date from before the labels were corrected and are
+  kept so saved choices keep their register value. The loader also accepts the
   previous build's numeric form (`dac_filter=1..5`, mapping to the same
   register order) and any unknown value falls back to Fast-Lin; saving through
   the Settings screen rewrites the field with the canonical name.

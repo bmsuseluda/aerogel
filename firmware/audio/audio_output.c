@@ -81,18 +81,21 @@ static int s_dac_ready;
 static audio_format_t s_fmt;
 static int s_fmt_valid;
 
-/* DAC reconstruction filter = CS43131 PCM filter MAP 0x090000. The values,
- * names and glyphs live in dac_filter.c; index 0 (0x02) is the value the
+/* DAC reconstruction filter = CS43131 / CS43198 PCM filter MAP 0x090000.
+ * The values, names and glyphs live in dac_filter.c; index 0 (0x02) is the value the
  * bring-up has always written, so the default is byte-for-byte the previous
  * behaviour. The filter selects the DAC's interpolation/decimation response
  * only — the PCM stream is not processed. */
 static int s_filter;
 
-/* AP30 headphone gain = CS43198 HP Output Control 1 (MAP 0x080000, datasheet
- * DS1155 §7.5.1): OUT_FS[5:4] full scale + bit 0 +1dB_EN. The stock firmware
- * writes 0x10 (OUT_FS 01 = 1 V) or 0x31 (OUT_FS 11 + +1dB_EN = 2 V) from one
- * settings byte: Low / High gain, 6 dB apart. OUT_FS may only change while
- * PDN_HP is set. */
+/* AP30 headphone gain = CS43198 Analog Output Control 1 (MAP 0x080000,
+ * datasheet DS1156 §7.5.1): OUT_FS[5:4] full scale + bit 0 +1dB_EN. The stock
+ * firmware writes 0x10 or 0x31 from one settings byte: Low / High gain.
+ * 0x31 = OUT_FS 11 + +1dB_EN = 2 V. 0x10 = OUT_FS 01, which the CS43198
+ * datasheet marks reserved (its documented values are 10 = 1.41 V and
+ * 11 = 1.73 V; the 1 V figure is from the CS43131 table, DS1155), so the
+ * real Low level is unmeasured. We write the stock value. OUT_FS may only
+ * change while PDN_HP is set. */
 static int s_hp_gain_high;
 
 static uint8_t ao_hp_ctl1(void)

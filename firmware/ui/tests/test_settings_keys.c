@@ -86,7 +86,7 @@ static void test_defaults_and_format(void)
     CHECK_EQ_INT(s.fade_ms, 300);        /* BRNOMT-67 default */
     CHECK_EQ_INT(s.replaygain_mode, 3);  /* BRNOMT-106: auto */
     CHECK_STR_EQ(s.theme, "");           /* boot falls back to Mono */
-    CHECK_EQ_INT(s.dac_filter, 0);       /* Fast-Lin = bring-up default */
+    CHECK_EQ_INT(s.dac_filter, 0);       /* Fast-Min = bring-up default */
     CHECK_EQ_INT(s.bt_level, 1);         /* Louder = wired level */
 
     /* values format exactly like the config file writes them */
@@ -292,11 +292,11 @@ static void test_settings_screen_binding(void)
     e = ev(KEY_DOWN); ui_handle_event(&e);          /* DAC filter            */
     CHECK_EQ_INT(settings_group_view()->cursor, 8);
     CHECK_EQ_INT(settings_screen_get()->dac_filter, 0);
-    CHECK_STR_EQ(group->items[8].value_text(), "Fast-Lin");
+    CHECK_STR_EQ(group->items[8].value_text(), "Fast-Min");
     e = ev(KEY_SELECT); ui_handle_event(&e);
     CHECK_EQ_INT(settings_screen_get()->dac_filter, 1);
     CHECK_EQ_INT(mock_player_dac_filter(), 1);
-    CHECK_STR_EQ(group->items[8].value_text(), "Slow-Lin");
+    CHECK_STR_EQ(group->items[8].value_text(), "Fast-Lin");
 
     /* The selected row shows the 24x8 impulse glyph and its hint line, both
      * inside the panel. */
@@ -312,7 +312,7 @@ static void test_settings_screen_binding(void)
         CHECK(bm->y + bm->h <= DISPLAY_H);
         CHECK(bm->x >= 0 && bm->x + bm->w <= DISPLAY_W);
     }
-    CHECK(mock_display_text_find("Soft Highs") >= 0);
+    CHECK(mock_display_text_find("Flat, Neutral") >= 0);   /* index 1 hint */
 
     /* Bluetooth level: row 9, Louder -> Standard, applied. */
     e = ev(KEY_DOWN); ui_handle_event(&e);

@@ -73,6 +73,14 @@ void menu_view_init(menu_view_t *v);
  * cursor inside a window of `page` visible rows. */
 void menu_view_move(menu_view_t *v, int delta, int count, int page);
 int  menu_page_size(void);   /* visible rows below the title bar            */
+/* D-pad Left/Right in long lists: one page up/down, clamped at the ends and
+ * wrapping only from the last/first row (like Up/Down). Returns the cursor. */
+int  list_page_jump(int cursor, int count, int page, int dir);
+
+/* A-Z picker (GitHub issue #11): push it over a sorted list; jump('#',
+ * 'a'..'z' or 0x80 = first non-ASCII name) is called after it closes. */
+extern const ui_screen_t alpha_screen;
+void alpha_open(void (*jump)(int c));
 
 /* Shared key handling for a bound model/view pair (the menu screen and the
  * root wrapper use the exact same navigation contract). Returns nonzero when
@@ -175,6 +183,9 @@ void settings_screen_set_vol_show(int pct);        /* 0 dB, 1 %; saves    */
 void settings_screen_set_vol_step(int db);         /* 1 / 5 / 10; saves   */
 void settings_screen_set_hidden(int hide);         /* System; saves       */
 void settings_screen_set_batt_show(int mode);      /* 0 both,1 icon,2 pct */
+void settings_screen_set_scrobble(int on);
+void settings_screen_set_clock_bar(int on);
+void settings_screen_set_lr_page(int on);
 
 /* Quick settings (MENU button): Shuffle, Repeat, Playlist. The playlist view
  * lists the current queue and SELECT jumps to the chosen track. */

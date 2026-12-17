@@ -1559,15 +1559,14 @@ static uint32_t ex_owned(const vol_t *v, const ent_t *e, uint32_t *last)
 
 static int ex_zero_clus(const vol_t *v, uint32_t c)
 {
-    static uint32_t z[512];              /* 4 sectors of zeros */
-
-    for (uint32_t s = 0; s < v->spc; s += 4u) {
-        uint32_t k = v->spc - s < 4u ? v->spc - s : 4u;
-
-        if (v->wr(v->base + clus_lba(v, c) + s, k, z) != 0)
+    /* One zeroed sector at a time from the sector cache (invalidated first):
+     * a dedicated 4-sector zero table cost 2 KiB of .bss. mkdir is rare. */
+    s_sec_vol = 0;
+    memset(s_sec, 0, sizeof s_sec);
+    for (uint32_t s = 0; s < v->spc; s++) {
+        if (v->wr(v->base + clus_lba(v, c) + s, 1u, s_sec) != 0)
             return FS_ERR_IO;
     }
-    s_sec_vol = 0;
     s_lc_v = NULL;
     return FS_OK;
 }
@@ -1905,10 +1904,14 @@ int fs_target_file_append(const char *path, const void *data, uint32_t len)
             return FS_ERR_IO;                /* 31..34 */
         s_sec_vol = 0;
         /* DataLength: a chain must cover exactly its clusters; a run keeps
-         * its own length unless the data now reaches past it. */
-        return ex_set_update(v, end,
-                             run ? (e.cap > end ? e.cap : end) : owned * cl,
-                             head, !run);
+         * its own length unless the data now reaches past it. When the data
+         * ends in the last of those clusters, the exact size covers the same
+         * clusters: store that, so a PC does not read the preallocated tail
+         * as NUL bytes (the scrobble log is read by PC tools). */
+        need_cl = run ? (e.cap > end ? e.cap : end) : owned * cl;
+        if ((end + cl - 1u) / cl == (need_cl + cl - 1u) / cl)
+            need_cl = end;
+        return ex_set_update(v, end, need_cl, head, !run);
     }
 
     start = s_ent.size;

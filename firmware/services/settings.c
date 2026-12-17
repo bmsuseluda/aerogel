@@ -56,6 +56,9 @@ void settings_defaults(settings_t *s)
     memcpy(s->vol_show, "db", 3);       /* volume shown as db / pct */
     memcpy(s->vol_step, "1", 2);        /* dB per wheel / key step: 1 / 5 / 10 */
     memcpy(s->battery, "both", 5);      /* title row battery: both/icon/pct */
+    memcpy(s->scrobble, "off", 4);      /* /.scrobbler.log: off/on */
+    memcpy(s->clock, "on", 3);          /* time in the title row once set: on/off */
+    memcpy(s->lr, "open", 5);           /* D-pad Right in lists: open / page */
 }
 
 /* Copy src into dst (capacity cap), truncating safely. */
@@ -199,6 +202,12 @@ static int parse_line(char *line, settings_t *s)
         copy_value(s->vol_step, sizeof(s->vol_step), val);
     } else if (strcmp(key, "battery") == 0) {
         copy_value(s->battery, sizeof(s->battery), val);
+    } else if (strcmp(key, "scrobble") == 0) {
+        copy_value(s->scrobble, sizeof(s->scrobble), val);
+    } else if (strcmp(key, "clock") == 0) {
+        copy_value(s->clock, sizeof(s->clock), val);
+    } else if (strcmp(key, "lr") == 0) {
+        copy_value(s->lr, sizeof(s->lr), val);
     } else if (strcmp(key, "theme_opts") == 0) {
         /* Per-theme option selections ("<id>:<digits>;..."). Opaque text: the
          * theme module owns the format, so it is stored verbatim. */
@@ -357,6 +366,12 @@ int settings_serialize_text(const settings_t *s, char *buf, unsigned long cap)
         emit(buf, cap, &pos, s->vol_step) != 0 ||
         emit(buf, cap, &pos, "\nbattery=") != 0 ||
         emit(buf, cap, &pos, s->battery) != 0 ||
+        emit(buf, cap, &pos, "\nscrobble=") != 0 ||
+        emit(buf, cap, &pos, s->scrobble) != 0 ||
+        emit(buf, cap, &pos, "\nclock=") != 0 ||
+        emit(buf, cap, &pos, s->clock) != 0 ||
+        emit(buf, cap, &pos, "\nlr=") != 0 ||
+        emit(buf, cap, &pos, s->lr) != 0 ||
         emit(buf, cap, &pos, "\ntheme_opts=") != 0 ||
         emit(buf, cap, &pos, s->theme_opts) != 0 ||
         emit(buf, cap, &pos, "\n") != 0) {

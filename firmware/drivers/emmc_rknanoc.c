@@ -198,6 +198,11 @@ int emmc_bus_bits(void)
 }
 #endif
 
+#ifdef BOARD_AP30
+/* AP30: the internal part is an SD NAND that ignores eMMC init (emmc.h), so
+ * the eMMC side is compiled out: ~4 KiB of FW_CODE and 1.5 KiB of .bss. */
+int emmc_init(void) { return -3; }
+#else
 int emmc_init(void)
 {
     static uint32_t ext_csd[128];
@@ -302,6 +307,8 @@ int emmc_init(void)
     return 0;
 }
 
+#endif
+
 uint32_t emmc_sectors(void)
 {
     return s_sectors;
@@ -325,6 +332,13 @@ static int block_read(uint32_t arg, uint32_t count, void *buf)
     return ret;
 }
 
+#ifdef BOARD_AP30
+int emmc_read(uint32_t lba, uint32_t count, void *buf)
+{
+    (void)lba; (void)buf;
+    return count ? -30 : 0;
+}
+#else
 int emmc_read(uint32_t lba, uint32_t count, void *buf)
 {
     if (count == 0u)
@@ -334,6 +348,8 @@ int emmc_read(uint32_t lba, uint32_t count, void *buf)
     select_mmc(0);
     return block_read(lba, count, buf);
 }
+
+#endif
 
 static int raw_write(uint32_t lba, uint32_t count, const void *buf)
 {
@@ -399,6 +415,21 @@ int emmc_panic_write(uint32_t lba, uint32_t count, const void *buf)
     return emmc_write(lba, count, buf);
 }
 
+#ifdef BOARD_AP30
+int emmc_write(uint32_t lba, uint32_t count, const void *buf)
+{
+    (void)lba; (void)buf;
+    return count ? -30 : 0;
+}
+
+uint32_t emmc_fw_sectors(void) { return 0; }
+
+int emmc_fw_write(uint32_t rel, uint32_t count, const void *buf)
+{
+    (void)rel; (void)buf;
+    return count ? -30 : 0;
+}
+#else
 /* Refuses anything below the user volume: IDB and firmware slots are
  * never writable from here (also not before emmc_layout() succeeded). */
 int emmc_write(uint32_t lba, uint32_t count, const void *buf)
@@ -422,6 +453,8 @@ int emmc_fw_write(uint32_t rel, uint32_t count, const void *buf)
         return -30;
     return raw_write(EMMC_FW_BASE + rel, count, buf);
 }
+
+#endif
 
 /* ---- SD card (read-only, like the reference) ---- */
 
@@ -644,6 +677,13 @@ int sd_write(uint32_t lba, uint32_t count, const void *buf)
 }
 #endif
 
+#ifdef BOARD_AP30
+int emmc_layout(uint32_t *user_start)
+{
+    (void)user_start;
+    return -3;
+}
+#else
 static uint32_t s_buf[256];
 
 /* exFAT/FAT boot sector or an MBR with a first partition (reference
@@ -710,3 +750,4 @@ int emmc_layout(uint32_t *user_start)
     }
     return -1;
 }
+#endif

@@ -20,6 +20,7 @@
 #define SCRATCH_OWNER_USB    1u   /* USB mass-storage session            */
 #define SCRATCH_OWNER_INDEX  2u   /* media index build (BRNOMT-74)       */
 #define SCRATCH_OWNER_FWUPD  3u   /* firmware update / retire            */
+#define SCRATCH_OWNER_LOG    4u   /* log flush assembly (AP30)           */
 
 /* Size of the region: the largest single user's need (the USB chunk). */
 #define SCRATCH_BYTES 32768u

@@ -193,6 +193,9 @@ void settings_view_defaults(rechord_settings_t *s)
     s->vol_pct = 0;         /* volume in dB */
     s->vol_step = 1;        /* 1 dB per wheel / key step */
     s->batt_show = 0;       /* battery icon and percentage */
+    s->scrobble = 0;        /* no /.scrobbler.log */
+    s->clock_bar = 1;       /* time in the title row once the clock is set */
+    s->lr_page = 0;         /* D-pad Right opens, Left does nothing, in lists */
 }
 
 static void cycle_enum(const setting_schema_t *sch, rechord_settings_t *s,
@@ -318,6 +321,9 @@ void settings_view_from_store(const settings_t *in, rechord_settings_t *out)
                   : (strcmp(in->vol_step, "5") == 0) ? 5 : 1;
     out->batt_show = (strcmp(in->battery, "icon") == 0) ? 1
                    : (strcmp(in->battery, "pct") == 0) ? 2 : 0;
+    out->scrobble = strcmp(in->scrobble, "on") == 0;
+    out->clock_bar = strcmp(in->clock, "off") != 0;
+    out->lr_page = strcmp(in->lr, "page") == 0;
     /* ENUM-typed view fields decode the stored text through the schema's
      * option tables; screen_off / auto_off are the exception (the store keeps
      * them as plain integers, same unit) and validate by value instead. */
@@ -386,6 +392,9 @@ void settings_view_to_store(const rechord_settings_t *in, settings_t *out)
     snprintf(out->vol_step, sizeof out->vol_step, "%d", in->vol_step);
     snprintf(out->battery, sizeof out->battery, "%s",
              in->batt_show == 1 ? "icon" : in->batt_show == 2 ? "pct" : "both");
+    snprintf(out->scrobble, sizeof out->scrobble, "%s", in->scrobble ? "on" : "off");
+    snprintf(out->clock, sizeof out->clock, "%s", in->clock_bar ? "on" : "off");
+    snprintf(out->lr, sizeof out->lr, "%s", in->lr_page ? "page" : "open");
     for (int si = 0; si < SETTING_KEY_COUNT; si++) {
         const setting_schema_t *sc = &setting_schema[si];
         const int *src = (const int *)((const char *)in + sc->offset);

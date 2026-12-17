@@ -203,10 +203,14 @@ int input_push(int type, int adc_value)
  * is SELECT (no repeat, like A) and LEFT does nothing: only B goes back
  * (field request). */
 static int s_dpad_raw;
+/* A RIGHT press that went out as SELECT: the rest of that press (LONG,
+ * RELEASE) is dropped if raw mode came on meanwhile, e.g. it opened a track
+ * and Now Playing is on top: its RELEASE would otherwise skip the track. */
+static unsigned char s_right_sel;
 
 void input_set_dpad_raw(int raw)
 {
-    s_dpad_raw = raw ? 1 : 0;
+    s_dpad_raw = raw;
 }
 
 int input_poll(input_event_t *ev)
@@ -221,10 +225,19 @@ int input_poll(input_event_t *ev)
         *ev = s_queue[s_head];
         s_head = (s_head + 1) % (unsigned)INPUT_QUEUE_LEN;
         s_count--;
-        if (s_dpad_raw || (ev->type != KEY_LEFT && ev->type != KEY_RIGHT))
+        if (ev->type == KEY_RIGHT && s_right_sel && s_dpad_raw == 1) {
+            if (ev->kind == INPUT_RELEASE)
+                s_right_sel = 0;
+            continue;
+        }
+        if (s_dpad_raw == 1 || (ev->type != KEY_LEFT && ev->type != KEY_RIGHT))
             return 1;
+        if (ev->type == KEY_LEFT && s_dpad_raw == 2 &&
+            (ev->kind == INPUT_PRESS || ev->kind == INPUT_LONG))
+            return 1;                    /* mode 2: LEFT opens the A-Z picker */
         if (ev->kind == INPUT_REPEAT || ev->type == KEY_LEFT)
             continue;                    /* SELECT never repeats; LEFT off */
+        s_right_sel = ev->kind != INPUT_RELEASE;
         ev->type = KEY_SELECT;
         return 1;
     }

@@ -12,6 +12,20 @@
 | Volume wheel | Volume, everywhere (with an on-screen overlay) | Volume |
 | Power | Short press: screen off / on. Hold: switch off | |
 
+**Settings → System → Left/Right** changes D-pad Left / Right in Files and
+the Library lists: **Open** (Right opens, like A; Left does nothing) or
+**Page** (Left = one page up, Right = one page down; hold to keep going).
+A still opens.
+
+**Jump to a letter** in the Library's name lists (Artists, Albums, Genres,
+...) and in All Songs: press **Left** (hold Left when Left/Right is set to
+Page). A grid of `#`, A–Z and `…` opens; pick one with the D-pad and press
+A to jump to the first entry starting with it (`#` = the top of the list,
+`…` = the first name that does not start with an English letter, digit or
+symbol, e.g. Chinese, Japanese or Cyrillic: those sort after Z), or B to go
+back. Song lists inside an album or artist are in track order,
+so they have no letter jump.
+
 **Settings → Playback → Volume knob** sets how the volume is shown and how
 far one step moves it:
 
@@ -33,11 +47,39 @@ far one step moves it:
 | Settings | Bluetooth, playback (resume, bookmarks, shuffle, repeat, DAC options), interface, system |
 | Games | Game Boy games from the `Games` folder on the SD card (see below) |
 
-The top bar shows a Bluetooth mark while Bluetooth is on, the volume as a
+The top bar shows the time once the clock is set (see below), a Bluetooth
+mark while Bluetooth is on, the volume as a
 speaker with one to three waves (a cross when muted), and the battery: a
 charging bolt on USB power, a battery icon that fills with the charge, and
 the percentage. **Settings → System → Battery** shows the icon, the
 percentage or both.
+
+## Date & time and the scrobble log
+
+**Settings → System → Date & time** sets the clock: Up / Down picks a row,
+Left / Right (or A) changes it. The clock starts the moment you change a
+field (seconds at 0). The same screen turns the top bar clock on or off and
+switches the scrobble log on.
+
+The AP30 has no battery-backed clock, so Aerogel counts the time in
+software. It keeps counting while the screen is off and while the player is
+"off" with a cable in. Switching off on battery stores the time, and the
+next start carries on from it: after a real power-off the clock is behind
+by however long the player was off, until you set it again or sync it.
+
+**Sync from a PC:** write the current Unix time (seconds, local time) as
+plain text into `/.rechord/clock.txt` on the card, for example `1798000000`.
+Aerogel reads it at start and when USB storage ends, then marks it
+`… saved` so it is used once.
+
+**Scrobble log:** with it on, every track that played is added to
+`/.scrobbler.log` on the card in the Audioscrobbler 1.1 format Rockbox
+writes (`#TZ/UNKNOWN`; tab-separated artist, album, title, track number,
+length, `L` or `S`, start time). `L` means at least half the track or
+4 minutes played, `S` means skipped. Tracks without artist and title tags
+are left out. A scrobbler tool for Rockbox logs can submit the file and
+then delete or empty it. Set the clock first: without it the start time
+is written as `0`.
 
 ## Quick settings (Start)
 

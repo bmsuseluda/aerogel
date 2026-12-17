@@ -410,6 +410,16 @@ static void browser_screen_handle_event(const input_event_t *ev)
     if (ev->kind == INPUT_LONG || ev->kind == INPUT_RELEASE)
         return;                       /* listings act on PRESS/REPEAT only */
 
+    if (key == KEY_LEFT || key == KEY_RIGHT) {   /* page up / down */
+        if (s_state.total > 0) {
+            s_state.cursor = list_page_jump(s_state.cursor, (int)s_state.total,
+                                            browser_page(),
+                                            key == KEY_RIGHT ? 1 : -1);
+            browser_ensure_visible();
+            ui_invalidate_all();
+        }
+        return;
+    }
     if (s_use_skin) {
         int nav;
 

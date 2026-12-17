@@ -68,6 +68,9 @@ typedef struct rechord_settings {
     int  vol_pct;                     /* key "vol_show"   (0=db, 1=pct)     */
     int  vol_step;                    /* key "vol_step"   (1, 5 or 10 dB)   */
     int  batt_show;                   /* key "battery" (0 both,1 icon,2 pct) */
+    int  scrobble;                    /* key "scrobble"   (0=off, 1=on)     */
+    int  clock_bar;                   /* key "clock"      (1=on, 0=off)     */
+    int  lr_page;                     /* key "lr" (0=open, 1=page up/down)  */
 } rechord_settings_t;
 
 typedef enum setting_kind {

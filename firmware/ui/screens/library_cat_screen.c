@@ -372,11 +372,65 @@ static void cat_ensure_visible(unsigned total)
         s_cat.top = ((int)total > rows) ? (int)total - rows : 0;
 }
 
+/* A-Z picker result: the first entry starting with letter c ('#' = the
+ * first entry). Name lists: a scan in RAM ("Undefined" sorts first, so it is
+ * skipped); All Songs: a binary search (sorted by title, one record read per
+ * probe). Other song lists are in album / track order: no picker there. */
+static int cat_first(unsigned i)
+{
+    char b[8];
+    unsigned char c = (unsigned char)cat_label((int)i, b, sizeof b)[0];
+
+    return (c >= 'A' && c <= 'Z') ? c + 32 : c;
+}
+
+static int cat_sorted(void)
+{
+    return !SONGS || s_cat.cat == MQ_ALL;
+}
+
+static void cat_jump(int c)
+{
+    unsigned total = cat_total(), lo = ALBUMS ? 1u : 0u, hi = total;
+    char b[12];
+
+    if (!SONGS && !ALBUMS && total &&
+        strcmp(cat_label(0, b, sizeof b), "Undefined") == 0)
+        lo = 1u;
+    if (c != '#') {
+        if (SONGS) {
+            while (lo < hi) {
+                unsigned m = (lo + hi) / 2u;
+
+                if (cat_first(m) < c)
+                    lo = m + 1u;
+                else
+                    hi = m;
+            }
+        } else {
+            while (lo < total && cat_first(lo) < c)
+                lo++;
+        }
+    }
+    if (lo >= total)
+        lo = total ? total - 1u : 0u;
+    s_cat.cursor = (int)lo;
+    s_cat.top = (int)lo;
+    cat_ensure_visible(total);
+    ui_invalidate_all();
+}
+
 static void cat_handle_event(const input_event_t *ev)
 {
     unsigned total = cat_total();
     int key = ev->type;
 
+    if (key == KEY_LEFT && total && cat_sorted() &&
+        (ev->kind == INPUT_LONG ||
+         (ev->kind == INPUT_PRESS && !settings_screen_get()->lr_page))) {
+        alpha_open(cat_jump);          /* Left (hold Left in Page mode) */
+        return;
+    }
     if (ev->kind == INPUT_LONG) {
         if (key == KEY_SELECT)
             cat_toggle_favorite();
@@ -385,6 +439,15 @@ static void cat_handle_event(const input_event_t *ev)
     if (ev->kind == INPUT_RELEASE)
         return;                       /* listings act on PRESS/REPEAT only */
 
+    if (key == KEY_LEFT || key == KEY_RIGHT) {   /* page up / down */
+        if (total != 0u) {
+            s_cat.cursor = list_page_jump(s_cat.cursor, (int)total, cat_page(),
+                                          key == KEY_RIGHT ? 1 : -1);
+            cat_ensure_visible(total);
+            ui_invalidate_all();
+        }
+        return;
+    }
     if (s_use_skin) {
         int nav;
 

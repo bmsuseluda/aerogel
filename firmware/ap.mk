@@ -91,6 +91,7 @@ AP_STARTUP_SRCS := \
   firmware/startup/apx.c \
   firmware/apx/x_hdr.c \
   firmware/apx/x_pl.c \
+  firmware/apx/x_clock.c \
   firmware/startup/crash.c \
   firmware/startup/mem_probe.c \
   firmware/startup/overlay_demo.c \
@@ -102,6 +103,7 @@ AP_UI_SRCS := \
   firmware/ui/settings_schema.c \
   firmware/ui/settings_view.c \
   firmware/ui/screens/menu_screen.c \
+  firmware/ui/screens/alpha_screen.c \
   firmware/ui/screens/browser_screen.c \
   firmware/ui/screens/player_screen.c \
   firmware/ui/screens/settings_screen.c \

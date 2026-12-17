@@ -2,6 +2,8 @@
 
 # Aerogel
 
+### *it just works.*
+
 **A free, open-source replacement firmware for the Hidizs AP30.**
 
 Built from source on [ReChord](https://github.com/brnomt/ReChord) (the
@@ -52,6 +54,51 @@ Rockchip RKnanoD chip). `GPL-3.0`
   with saved devices that reconnect by themselves.
 - **Bookmarks.** Save your place in audiobooks and long recordings, one
   bookmark file per book in `Bookmarks` on the SD card.
+- **Fast browsing.** Jump to a letter (`#`, A–Z, `…` for non-English names)
+  in the Library, and optional page up / down with Left / Right.
+- **Clock and scrobbling.** A clock in the top bar (set on the player or from
+  a PC), and an optional `.scrobbler.log` in the Rockbox format for Last.fm
+  or ListenBrainz.
+- **Your choice of display.** Volume in dB or %, volume step 1 / 5 / 10,
+  battery as icon, percentage or both, hidden files shown or not.
+
+## Status
+
+Aerogel covers what the stock firmware did for music, and a lot more: the
+whole list above works and has been tested on a v1.8.3 player. Each release
+is tested on the player before it ships.
+
+**Memory is nearly full.** The AP30 runs Aerogel from a few hundred KB of
+on-chip RAM, and after v1.5.0 this is what is left:
+
+| Area | Size | Free |
+|---|---|---|
+| Main code (flashed) | 196 KB | about 290 bytes |
+| Second code window (flashed) | 20 KB | about 250 bytes |
+| SD-card code (`aerogel.apx`) | 35 KB | about 400 bytes |
+| Working RAM | 245 KB | about 520 bytes |
+
+What this means going forward:
+
+- **Releases will mostly be bug fixes** and small changes that fit in what
+  is left, or that save as much as they add.
+- **A new feature of any size needs memory freed first.** That is possible,
+  but it is real work and some risk on every step, so it will be slow:
+  - an 8 KB block the stock boot loader used to overwrite could be reused
+    now that the installer turns that off, once every player has been
+    updated with the current installer;
+  - the decode core's program (74 KB) is part of the flashed image and
+    could move to the SD card, like the extra decoders did;
+  - more screens could move into `aerogel.apx`, each one freeing main code
+    but making the feature depend on the SD card files.
+- **Things that do not fit now:** sorted Files (needs a whole folder in
+  RAM), a battery-backed clock (no such hardware), native DSD / DoP and
+  rates above 192 kHz (the I2S path stops there), and Bluetooth codecs
+  other than SBC.
+
+Feature requests are still welcome as
+[issues](https://github.com/mime-r/aerogel/issues): small ones may fit, and
+big ones are noted for when memory is freed.
 
 ## Format support at a glance
 
@@ -92,6 +139,11 @@ Rockchip RKnanoD chip). `GPL-3.0`
   faster with a card reader. USB DAC mode runs at high speed.
 - **Faint background hiss** is audible on sensitive IEMs. A fix is in
   testing.
+- **No battery-backed clock.** The time survives the screen turning off and
+  "off" with a cable in, but after a real power-off it carries on from when
+  the player was switched off. Set it again or sync it from a PC.
+- **Files is not sorted**; it shows the order the folder is stored in on the
+  card. The Library views are sorted.
 - **Windows only for the one-click installer.** On Linux and macOS you can
   install by hand; see [Building](docs/ap30/Building.md).
 

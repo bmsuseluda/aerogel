@@ -1,5 +1,70 @@
 # Aerogel changelog
 
+## v1.5.0, 2026-12-17
+
+Update with the installer: **1. Install or update Aerogel**, then let it
+finish **Set up the SD card** (it copies the new `aerogel.apx`; the old one
+is refused by this firmware). No index rebuild is needed. New settings start
+at their defaults, so nothing changes until you switch it on.
+
+### New
+
+- **Jump to a letter** in the Library (GitHub issue #11, suggested by
+  jnacar85). In Artists, Albums, Genres, the other name lists and All Songs,
+  press **Left** (hold Left in Page mode) to open a grid of `#`, A–Z and `…`.
+  Pick one and press A to jump to the first entry that starts with it:
+  - `#` is the top of the list (digits and symbols sort first);
+  - `…` is the first name that does not start with an English letter, digit
+    or symbol (Chinese, Japanese, Cyrillic, ...: those sort after Z).
+- **Page up / down** (Settings → System → Left/Right → **Page**). In Files and
+  the Library lists, Left goes up one screen and Right down one screen; hold
+  to keep going. A still opens. The default, **Open**, keeps Right = open.
+- **Clock** (Settings → System → Date & time): set the year, month, day, hour
+  and minute with Left/Right. The time shows at the left of the top bar
+  (switch it off on the same screen). A PC can set it by writing the Unix
+  time into `/.rechord/clock.txt`; it is read at start and when USB storage
+  ends, then used once.
+- **Scrobble log** (Settings → System → Date & time → Scrobble log, off by
+  default). Each track that played is added to `/.scrobbler.log` in the
+  Audioscrobbler 1.1 format Rockbox writes, so scrobbler tools for Rockbox
+  can submit it to Last.fm or ListenBrainz. `L` = at least half the track or
+  4 minutes played, `S` = skipped.
+
+### Fixed
+
+- **Right in a list no longer skips the track it opened.** Opening a track
+  with D-pad Right brought up Now Playing, which then took the end of the
+  same press as "next track".
+- **Files the player adds to on exFAT cards now show their real size** on a
+  PC. Before, a file grown by the player reported its whole preallocated
+  cluster (128 KB on many cards), with the end read as NUL bytes.
+
+### Under the hood
+
+- Memory freed for these features: the eMMC driver (unused: the AP30's
+  internal storage is an SD NAND) is left out of the AP30 build, the log
+  writer borrows the shared work buffer, and folder creation on exFAT uses
+  the sector cache instead of its own 2 KB zero block. The SD-card code area
+  (`aerogel.apx`) starts 4 KB lower and grew to 35 KB.
+
+### Limitations
+
+- **The clock is lost on a real power-off.** The AP30 has no
+  battery-backed clock. Switching off on battery stores the time, and the
+  next start carries on from it, so the clock is behind by however long the
+  player was off until you set it again or sync it from a PC. With the cable
+  in, "off" keeps the clock running.
+- **The scrobble log needs the clock.** Without it the start time is written
+  as `0`. Times are local (`#TZ/UNKNOWN`), like Rockbox. Tracks without
+  artist and title tags are left out.
+- **Files is not sorted.** It lists entries in the order they are stored on
+  the card. Sorting needs the whole folder in memory while you browse, and
+  there is no RAM for it. The Library views are sorted.
+- **The letter jump works on names, not on song lists inside an album or
+  artist** (those are in track order). Names that start with other
+  characters are grouped under `…`, not by letter.
+- **Little room is left for new features.** See "Status" in the README.
+
 ## v1.4.0, 2026-12-17
 
 Update with the installer: **1. Install or update Aerogel**, then let it

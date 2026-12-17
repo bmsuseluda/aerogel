@@ -6,6 +6,9 @@
  */
 #include "log.h"
 #include "fs.h"
+#ifdef BOARD_AP30
+#include "scratch.h"
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -21,7 +24,16 @@ static log_write_fn s_writer;    /* whole-file writer; NULL = stdio append */
 /* Assembly buffer for the writer path. Sized to the ring plus the drop note,
  * so it is bounded by LOG_BUFFER_LINES: on the target that constant is
  * smaller, which keeps this (and the ring) inside the .bss budget. */
+#ifdef BOARD_AP30
+/* AP30: assembled in the shared scratch region instead (2 KiB of .bss went
+ * to aerogel.apx). While another owner holds it the flush is skipped and the
+ * ring kept, exactly like a failed write. */
+#define LOG_TEXT_BYTES (LOG_BUFFER_LINES * LOG_LINE_MAX + 64)
+static char *s_text;
+#else
 static char s_text[LOG_BUFFER_LINES * LOG_LINE_MAX + 64];
+#define LOG_TEXT_BYTES sizeof s_text
+#endif
 
 void log_init(log_clock_fn clock_ms)
 {
@@ -127,20 +139,20 @@ static int assemble(void)
     unsigned i, len = 0;
 
     for (i = 0; i < s_count; i++) {
-        int n = snprintf(s_text + len, sizeof s_text - len, "%s\n",
+        int n = snprintf(s_text + len, LOG_TEXT_BYTES - len, "%s\n",
                          s_lines[(s_head + i) % (unsigned)LOG_BUFFER_LINES]);
 
-        if (n < 0 || (unsigned)n >= sizeof s_text - len)
+        if (n < 0 || (unsigned)n >= LOG_TEXT_BYTES - len)
             return LOG_ERR_IO;
         len += (unsigned)n;
     }
     if (s_dropped > 0) {
         unsigned long ms = now_ms();
-        int n = snprintf(s_text + len, sizeof s_text - len,
+        int n = snprintf(s_text + len, LOG_TEXT_BYTES - len,
                          "%lu.%03lu log: %lu lines dropped (buffer full), first: %s\n",
                          ms / 1000UL, ms % 1000UL, s_dropped, s_first_drop);
 
-        if (n < 0 || (unsigned)n >= sizeof s_text - len)
+        if (n < 0 || (unsigned)n >= LOG_TEXT_BYTES - len)
             return LOG_ERR_IO;
         len += (unsigned)n;
     }
@@ -192,12 +204,21 @@ int log_flush(const char *tag)
     if (s_writer != NULL) {
         /* Target path: one whole-file rewrite (the log file lives in the
          * device's own folder and is created at first boot). */
-        int len = assemble();
+        int len;
 
+#ifdef BOARD_AP30
+        s_text = (char *)scratch_claim(SCRATCH_OWNER_LOG);
+        if (s_text == NULL)
+            return LOG_ERR_IO;           /* region busy: retry next flush */
+#endif
+        len = assemble();
+        if (len >= 0 && s_writer(LOG_PATH, s_text, (unsigned)len) != 0)
+            len = -1;
+#ifdef BOARD_AP30
+        scratch_release(SCRATCH_OWNER_LOG);
+#endif
         if (len < 0)
             return LOG_ERR_IO;           /* keep the buffer for the retry */
-        if (s_writer(LOG_PATH, s_text, (unsigned)len) != 0)
-            return LOG_ERR_IO;
         s_head = 0;
         s_count = 0;
         s_dropped = 0;

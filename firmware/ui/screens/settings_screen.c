@@ -567,6 +567,24 @@ void settings_screen_set_batt_show(int mode)
     s_settings.batt_show = mode >= 0 && mode <= 2 ? mode : 0;
     settings_screen_store();
 }
+
+void settings_screen_set_scrobble(int on)
+{
+    s_settings.scrobble = on != 0;
+    settings_screen_store();
+}
+
+void settings_screen_set_clock_bar(int on)
+{
+    s_settings.clock_bar = on != 0;
+    settings_screen_store();
+}
+
+void settings_screen_set_lr_page(int on)
+{
+    s_settings.lr_page = on != 0;
+    settings_screen_store();
+}
 #endif
 
 /* vol_range.h. Percent uses the volume bars' scale, rounded: -inf = 0 %,

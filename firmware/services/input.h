@@ -68,7 +68,8 @@ typedef struct {
  * Returns 1 if an event was delivered, 0 if the queue is empty,
  * INPUT_ERR_ARG if ev is NULL. */
 int input_poll(input_event_t *ev);
-/* 1: deliver KEY_LEFT/KEY_RIGHT as-is; 0 (default): as KEY_BACK/KEY_SELECT. */
+/* 1: deliver KEY_LEFT/KEY_RIGHT as-is; 0 (default): RIGHT as KEY_SELECT, LEFT
+ * dropped; 2: like 0, but LEFT press / long press delivered (A-Z picker). */
 void input_set_dpad_raw(int raw);
 
 /* Push an event (ISR / driver / host-mock entry point).

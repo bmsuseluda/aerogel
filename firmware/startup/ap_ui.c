@@ -51,6 +51,7 @@
 #include "startup/game_ap.h"
 #include "startup/apx.h"
 #include "apx/x_pl.h"
+#include "apx/x_clock.h"
 #include "ui/screens/vol_osd_ap30.h"
 #endif
 #include "player.h"
@@ -942,6 +943,10 @@ static void power_off(const char *reason, int save)
     if (save) {
         resume_poll(ap_ms(), 1);
         out_flush_now();
+#ifdef BOARD_AP30
+        if (apx_ok())
+            x_clock_power_off();     /* scrobble the track, keep the time */
+#endif
         settings_screen_store();
         kv(row, "State", "position + settings saved");
         flush_row(row++);
@@ -1162,6 +1167,10 @@ static void usb_session(void)
                (unsigned long)usb_msc_diag, (unsigned long)rd,
                (unsigned long)wr);
     (void)log_flush("usb-exit");
+#ifdef BOARD_AP30
+    if (apx_ok())
+        x_clock_resync();            /* a PC helper may have set clock.txt */
+#endif
     {
         int powered_off = s_usb_power_off;
 
@@ -1862,12 +1871,36 @@ static void batt_cycle(void)
 {
     settings_screen_set_batt_show((settings_screen_get()->batt_show + 1) % 3);
 }
+
+/* D-pad Left/Right in Files and Library lists: Right opens (Left does
+ * nothing), or Left/Right = page up / down. */
+static const char *lr_text(void)
+{
+    return settings_screen_get()->lr_page ? "Page" : "Open";
+}
+
+static void lr_toggle(void)
+{
+    settings_screen_set_lr_page(!settings_screen_get()->lr_page);
+}
+
+static void datetime_open(void)
+{
+    if (!apx_ok()) {                 /* the screen lives in aerogel.apx */
+        apx_missing();
+        ui_invalidate_all();
+        return;
+    }
+    ui_push_screen(&datetime_screen);
+}
 #endif
 
 static const menu_item_t k_sys_items[] = {
 #ifdef BOARD_AP30
     { "Hidden files",  hidden_text, hidden_toggle },
     { "Battery",       batt_text,   batt_cycle },
+    { "Left/Right",    lr_text,     lr_toggle },
+    { "Date & time",   NULL,        datetime_open },
 #endif
 #if AP_DEBUG_TOOLS
     { "DAC test",      NULL,       dac_test_run },
@@ -1959,6 +1992,11 @@ static const char *vol_status(void)
     int v = vol_pct_of(player_get_volume());
     int show = settings_screen_get()->batt_show;
     char *p = buf;
+
+    if (apx_ok() && settings_screen_get()->clock_bar && x_clock_hhmm(p)) {
+        p += 5;                        /* "12:34 " once the clock is set */
+        *p++ = ' ';
+    }
 
     if (s_bt_ui >= 1) {                /* Bluetooth is on */
         p = put_sym(p, FONT_SYM_BT);
@@ -2675,9 +2713,22 @@ void ap_ui_loop(void)
 
         /* D-pad left/right: track/seek keys on Now Playing, value steps in
          * a settings list; elsewhere Right = select, Left = nothing. */
-        input_set_dpad_raw(ui_top_screen() == &player_screen ||
-                           ui_top_screen() == &settings_group_screen ||
-                           ui_top_screen() == &x_kb_screen);
+        {
+            const ui_screen_t *top = ui_top_screen();
+
+            int raw = top == &player_screen ||
+                      top == &settings_group_screen ||
+                      top == &x_kb_screen;
+#ifdef BOARD_AP30
+            if (top == &datetime_screen || top == &alpha_screen ||
+                (settings_screen_get()->lr_page &&
+                 (top == &browser_screen || top == &library_cat_screen)))
+                raw = 1;
+            else if (top == &library_cat_screen)
+                raw = 2;                 /* Left = A-Z picker, Right = open */
+#endif
+            input_set_dpad_raw(raw);
+        }
         while (input_poll(&ev) > 0) {
             /* All four kinds reach the top screen (BRNOMT-93). Hold drops
              * everything except the chord handled above. */
@@ -3072,6 +3123,8 @@ void ap_ui_loop(void)
          * never runs with the panel off; the current track is looked up once
          * on wake. */
 #ifdef BOARD_AP30
+        if (apx_ok())
+            x_clock_tick(ap_ms());   /* clock, clock.txt, scrobble log */
         /* PNG covers: reload once the index refilled the thumbnail buffer,
          * or once playback stopped or paused with a cover still to decode
          * (Core B is free only then; a paused stream is rebuilt on resume). */

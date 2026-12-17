@@ -68,6 +68,17 @@ void menu_view_move(menu_view_t *v, int delta, int count, int page)
         v->top = 0;
 }
 
+int list_page_jump(int cur, int n, int page, int dir)
+{
+    if (n <= 0)
+        return 0;
+    if (page < 1)
+        page = 1;
+    if (dir > 0)
+        return cur >= n - 1 ? 0 : (cur + page > n - 1 ? n - 1 : cur + page);
+    return cur <= 0 ? n - 1 : (cur - page < 0 ? 0 : cur - page);
+}
+
 int menu_page_size(void)
 {
     return (DISPLAY_H - THEME_MENU_TOP) / THEME_ITEM_H;

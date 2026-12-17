@@ -95,13 +95,14 @@ MEMORY
        while every build below it boots (verified-good a1c3a9f 0x03049F7C,
        size-neutral 021513b 0x03049F84). Whatever sits at 0x0304A000+ is not
        ours; the linker now refuses to lay .bss into it. */
-    FW_RAM  (rwx) : ORIGIN = 0x03004000, LENGTH = 0x0003E400   /* to 0x03042400 */
+    FW_RAM  (rwx) : ORIGIN = 0x03004000, LENGTH = 0x0003D400   /* to 0x03041400 */
 
     /* FW_EXT: the top 31 KiB of AP RAM runs aerogel.apx, code loaded from the
        SD card at mount (startup/apx.c). Not part of the flashed image.
        (16 KiB from 0x03046000 until the Bluetooth stack moved in; 31 KiB
-       since the cover decoder state moved into the work region, v64.) */
-    FW_EXT  (rwx) : ORIGIN = 0x03042400, LENGTH = 0x00007C00   /* to 0x0304A000 */
+       since the cover decoder state moved into the work region, v64;
+       35 KiB since mkdir's zero table and the log text buffer left .bss, v83.) */
+    FW_EXT  (rwx) : ORIGIN = 0x03041400, LENGTH = 0x00008C00   /* to 0x0304A000 */
 }
 
 /* ---- stacks ----------------------------------------------------------- */
@@ -164,7 +165,7 @@ SECTIONS
         *bluetooth_screen.o(.text* .rodata* .data*)
         *jpeg_small.o(.text* .rodata* .data*) /* cover JPEGs; art_embed checks apx_ok() */
         *art_png.o(.text* .rodata* .data*)    /* PNG cover cache; callers check apx_ok() */
-        *controls_screen.o(.text* .rodata* .data*) /* pushed only when apx_ok() */
+        *library_cat_screen.o(.text* .rodata* .data*) /* pushed by library_screen */
         . = ALIGN(4);
         _apx_load_end = .;
     } > FW_EXT
@@ -178,11 +179,11 @@ SECTIONS
         *bt_store.o(.bss* COMMON)
         *bt_hw.o(.bss* COMMON)
         *bluetooth_screen.o(.bss* COMMON)
-        *controls_screen.o(.bss* COMMON)
+        *library_cat_screen.o(.bss* COMMON)
         . = ALIGN(4);
         _apx_bss_end = .;
     } > FW_EXT
-    ASSERT(_apx_start == 0x03042400, "aerogel.apx must start at APX_BASE")
+    ASSERT(_apx_start == 0x03041400, "aerogel.apx must start at APX_BASE")
 
     .text : ALIGN(4)   /* not ".text ALIGN(4) :": that would take '.' from .text2 */
     {

@@ -101,8 +101,12 @@ synthetic files.
 The installer uses
 [rockchip-linux/rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool)
 (GPL-2.0) with the patch in `tools/patch-rkdeveloptool-echo-mini.sh`. The
-patch sets a finite USB timeout and 32-sector transfers, which the RKnanoD
-maskrom needs. Build it on Windows in MSYS2 UCRT64:
+patch sets a finite USB timeout and 32-sector transfers, which the player's
+boot loader needs in its USB (Rockusb) mode: upstream's 128-sector
+transfers can wedge it, and upstream waits forever on a stuck command. The
+patch also makes `ld` list `2207:262d` as "Maskrom" (upstream says
+"Loader", which is what it really is); the installer looks for that word.
+Build it on Windows in MSYS2 UCRT64:
 
 ```sh
 pacman -S git autoconf automake libtool pkgconf mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb
@@ -132,10 +136,15 @@ Linux and macOS builds work the same way (`libusb-1.0-0-dev` / `brew install lib
 
    This gives `out/image_sectors.bin`: 781 sectors, to be written at LBA 1.
 
-2. Put the player into maskrom mode, then:
+2. Put the player into recovery (loader) mode
+   ([Installation, step 3](Installation.md#step-3-recovery-loader-mode)),
+   then run the **patched** rkdeveloptool built above. An unpatched upstream
+   build lists the player as "Loader" and moves 128 sectors per transfer,
+   which can wedge the loader (128-sector reads did on an AP30), for example
+   in the middle of `wl`:
 
    ```sh
-   rkdeveloptool ld                         # must list Maskrom 2207:262d
+   rkdeveloptool ld                         # patched build: lists Maskrom 2207:262d
    rkdeveloptool td                         # Test Device OK
    rkdeveloptool rl 0 57344 fw1-backup.bin  # back up firmware slot 1 (28 MB)
    cmp <(head -c 29360128 HIFIYF18.IMG) fw1-backup.bin && echo stock-v1.7.8

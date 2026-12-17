@@ -18,7 +18,8 @@ Rockchip RKnanoD chip). `GPL-3.0`
 > **Stable, but use at your own risk.** Aerogel replaces the player's
 > firmware. It has been tested on one AP30, not on many. The installer always backs up the player
 > first and can put the stock firmware back, and the player's recovery mode
-> (maskrom) lives in the chip ROM, where no firmware can damage it. Still,
+> (the boot loader's USB mode) lives in a flash area that firmware updates and
+> the installer never write. Still,
 > you use this at your own risk, and it is not supported by Hidizs.
 
 ## What you get
@@ -153,7 +154,7 @@ original ReChord README is in [docs/RECHORD-README.md](docs/RECHORD-README.md).
   that keeps its full history.
 - **[rkdeveloptool](https://github.com/rockchip-linux/rkdeveloptool)**
   (GPL-2.0), patched with `tools/patch-rkdeveloptool-echo-mini.sh`, which the
-  installer uses for maskrom access.
+  installer uses to talk to the player's boot loader (recovery mode).
 - **[Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font)** by
   TakWolf (SIL OFL 1.1), the CJK font in `FONT12.BIN`.
 - Decoders loaded from the SD card: Apple's

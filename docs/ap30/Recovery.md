@@ -2,10 +2,19 @@
 
 ## Why the AP30 is hard to brick
 
-The AP30's chip (Rockchip RKnanoD) has a recovery mode called **maskrom**,
-built into its read-only ROM. No firmware, stock or Aerogel, can overwrite
-it. Even when the firmware area is empty or corrupt, the key combination
-brings up maskrom, and the installer can rewrite the firmware.
+The AP30's **boot loader** has a recovery mode: a USB mode (Rockusb,
+`2207:262D`) that the installer and rkdeveloptool call "maskrom". It is
+not the chip's mask ROM. The loader is stored in a reserved area (IDB) at
+the start of the internal flash, before the firmware slots. Firmware
+updates, stock or Aerogel, never write that area, and the installer cannot
+reach it (its sector numbers start after it). The loader reads the keys
+before it starts any firmware, so even when the firmware area is empty or
+corrupt, the key combination brings up recovery mode and the installer can
+rewrite the firmware. Details:
+[the AP30 boot loader](https://ap30.ensui.dev/firmware/boot_loader).
+
+(The chip's real mask-ROM mode is a different USB mode that needs a loader
+download, `db`, before it can reach the flash. The installer never uses it.)
 
 Aerogel also only ever changes **firmware slot 1** (sectors 1 to 0x30D,
 about 400 KB). The stock firmware's second slot stays untouched.
@@ -16,8 +25,9 @@ about 400 KB). The stock firmware's second slot stays untouched.
 2. Choose **2. Restore stock firmware**. It puts back the stock version
    Aerogel was installed over (v1.7.8 or v1.8.3), so that version's file
    (`HIFIYF18.IMG` or `HIFIYF23.IMG`) must be in the folder.
-3. Put the player into maskrom mode: USB plugged in and the player on, hold
-   D-pad Right + Power. When it switches off (about 5 s), release Power
+3. Put the player into recovery mode: USB plugged in and the player on, hold
+   D-pad Right + Power. When it switches off (about 5 s; on a hung player
+   keep holding, the hardware reset comes at about 8 s), release Power
    only, and keep holding Right until the PC plays its "device connected" sound.
 4. Confirm. The installer backs up the current state, writes the stock
    sectors from your stock file and verifies them.
@@ -45,22 +55,23 @@ back exactly:
 .\Install-Aerogel.ps1 -Action RestoreBackup -BackupFile .\backups\ap30-fw1-stock-20261215-120000.bin
 ```
 
-## Getting out of maskrom mode
+## Getting out of recovery mode
 
-Maskrom mode has no screen output. To leave it:
+Recovery mode has no screen output. To leave it:
 
 1. Unplug USB.
-2. Hold **Power for 10 to 15 s** until the player is fully off.
+2. Hold **Power for 10 to 15 s**. A hardware reset fires about 8 s into the
+   hold and ends recovery mode.
 3. Press **Power**.
 
 ## The player looks dead
 
 - **Black screen, no response:** hold Power for 15 s, then press Power. If
-  it is on USB, the PC may show it as a maskrom device (2207:262D). In that
+  it is on USB, the PC may show it as a Rockchip device (2207:262D). In that
   case it is in recovery mode, so run the installer.
 - **The battery is empty:** charge for 30 minutes before trying again.
-  Maskrom over USB works on a low battery, but booting needs some charge.
-- **Aerogel boots but crashes at once:** enter maskrom and install again
+  Recovery mode over USB works on a low battery, but booting needs some charge.
+- **Aerogel boots but crashes at once:** enter recovery mode and install again
   (option 1), or restore stock (option 2). A crash screen or the
   `/.rechord/LOG` file on the SD card helps with a bug report.
 - **Nothing on USB in any mode:** try another cable and port, then redo the
@@ -71,6 +82,7 @@ Maskrom mode has no screen output. To leave it:
 
 - erase the flash (`ef`), download a boot loader (`db` / `ul`) or change
   the partition layout;
+- write the boot loader's area (the LBA commands it uses cannot reach it);
 - write outside firmware slot 1;
 - write without reading the whole slot back first and saving a backup;
 - write over firmware it does not recognise, unless you ask for the full

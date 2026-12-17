@@ -96,7 +96,7 @@ int main(void)
     CHECK(v.cursor == 3);
     CHECK(v.play_mode == opt_value("play", "repeat_track"));
     CHECK_STR_EQ(v.theme, "companion-bot");
-    CHECK(v.dac_filter == 0);            /* Fast-Lin = bring-up default */
+    CHECK(v.dac_filter == 0);            /* Fast-Min = bring-up default */
     CHECK(v.bt_level == 1);              /* "louder" = wired level */
 
     /* 2. save maps the view back (ints straight across, enums -> text) */
@@ -145,7 +145,7 @@ int main(void)
     CHECK(v.dac_filter == 4);            /* legacy 5 = NOS */
     snprintf(s_store.dac_filter, sizeof s_store.dac_filter, "1");
     CHECK(settings_view_load(&v) == 0);
-    CHECK(v.dac_filter == 0);            /* legacy 1 = Fast-Lin */
+    CHECK(v.dac_filter == 0);            /* legacy 1 = 0x02 Fast-Min */
     snprintf(s_store.dac_filter, sizeof s_store.dac_filter, "bogus");
     CHECK(settings_view_load(&v) == 0);
     CHECK(v.dac_filter == 0);            /* unknown -> bring-up default */
@@ -178,7 +178,7 @@ int main(void)
         own.repeat_mode = 2;      /* one */
         own.fade_ms = 150;        /* BRNOMT-67 */
         own.replaygain_mode = 1;  /* BRNOMT-106: track */
-        own.dac_filter = 3;       /* Slow-Min */
+        own.dac_filter = 3;       /* 0xC2 Slow-Lin */
         snprintf(own.theme, sizeof own.theme, "paper");
         /* Per-theme option selections ride along in the same file. The UI
          * tests mock settings_view_load/save, so only this test proves the

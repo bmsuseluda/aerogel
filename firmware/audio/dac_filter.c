@@ -1,12 +1,12 @@
 /*
- * dac_filter.c — the five CS43131 hardware reconstruction filters.
+ * dac_filter.c — the five CS43131 / CS43198 hardware reconstruction filters.
  *
  * Glyphs are 24x8 1-bit stem plots of the impulse response (one sample
  * every other column, the horizontal axis at row 4): the shape communicates
  * pre/post ringing and decay without any runtime DSP. They live in flash
  * (const), cost 24 bytes each and are blitted with display_bitmap1().
  *
- * Register map: PCM filter = CS43131 MAP 0x090000 (see audio_output.c).
+ * Register map: PCM filter = MAP 0x090000 (see audio_output.c).
  */
 #include <string.h>
 
@@ -43,12 +43,21 @@ static const uint8_t g_nos[DAC_FILTER_GLYPH_H * DAC_FILTER_GLYPH_STRIDE] = {
 };
 
 /* Index 0 is the bring-up default (0x02), so an unset/unknown cfg value
- * lands on the filter ReChord has always used. */
+ * lands on the filter ReChord has always used.
+ *
+ * MAP 0x090000 bits (CS43198 DS1156 §7.5.2): bit 7 FILTER_SLOW_FASTB
+ * (0 = fast, 1 = slow roll-off), bit 6 PHCOMP_LOWLATB (0 = low latency =
+ * minimum phase, 1 = phase-compensated = linear phase; the datasheet's
+ * filter table gives the group delay per setting), bit 5 NOS, bit 1 HPF.
+ *
+ * The `config` strings are the identifiers earlier builds saved for each
+ * register value. They are kept so a saved choice keeps its register
+ * value; they do not describe the filter. */
 const dac_filter_t dac_filters[DAC_FILTER_COUNT] = {
-    { "Fast-Lin", "fast_lin", "Flat, Neutral",     0x02, g_fast_lin },
-    { "Slow-Lin", "slow_lin", "Soft Highs",        0x42, g_slow_lin },
-    { "Fast-Min", "fast_min", "Punchy Transients", 0x82, g_fast_min },
-    { "Slow-Min", "slow_min", "Acoustic, Smooth",  0xC2, g_slow_min },
+    { "Fast-Min", "fast_lin", "Punchy Transients", 0x02, g_fast_min },
+    { "Fast-Lin", "slow_lin", "Flat, Neutral",     0x42, g_fast_lin },
+    { "Slow-Min", "fast_min", "Acoustic, Smooth",  0x82, g_slow_min },
+    { "Slow-Lin", "slow_min", "Soft Highs",        0xC2, g_slow_lin },
     { "NOS",      "nos",      "Vintage Analog",    0x22, g_nos },
 };
 

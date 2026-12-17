@@ -74,8 +74,9 @@ Rockchip RKnanoD chip). `GPL-3.0`
   those files show an error. They have no album art yet, and switching
   between two of these formats has a short gap. HE-AAC (AAC+), raw `.aac`
   files and Vorbis above quality 9 are not supported.
-- **The maximum sample rate is 192 kHz**, the DAC's limit. 352.8 / 384 kHz
-  PCM files do not play.
+- **The maximum sample rate is 192 kHz**, the limit of the RKnanoD's I2S
+  (the CS43198 DAC itself goes to 384 kHz). 352.8 / 384 kHz PCM files do
+  not play.
 - **DSD is converted to PCM** at 176.4 or 192 kHz, with -6 dB of headroom.
   There is no native DSD and no DoP. DST-compressed DFF files are not
   supported.

@@ -1,12 +1,14 @@
 /*
- * dac_filter.h — the five CS43131 hardware reconstruction filters.
+ * dac_filter.h — the five CS43131 / CS43198 hardware reconstruction filters.
  *
- * The CS43131 selects its PCM reconstruction filter with MAP 0x090000.
- * These are the five values EchoPod writes on the same player; FiiO itself
- * only surfaces fast/slow roll-off, so the community labels below are the
- * conventional audiophile names for the four oversampling shapes plus the
- * non-oversampling mode. The old UI numbered them 1..5 (1 = index 0, ...,
- * 5 = index 4); that legacy number remains a valid cfg value.
+ * The DAC selects its PCM reconstruction filter with MAP 0x090000.
+ * These are the five values EchoPod writes on the same player (and the
+ * stock AP30 firmware writes for its five filter settings, same order);
+ * the labels below are the conventional audiophile names for the four
+ * oversampling shapes plus the non-oversampling mode: Fast/Slow = bit 7,
+ * Min/Lin = bit 6 (low latency / phase-compensated, see dac_filter.c).
+ * The old UI numbered them 1..5 (1 = index 0, ..., 5 = index 4); that
+ * legacy number remains a valid cfg value.
  *
  * PURE DATA: no MMIO, no allocation, no maths. The audio HAL consumes
  * `reg`; the Settings screen consumes `name`/`hint`/`glyph`.
@@ -23,10 +25,10 @@
 #define DAC_FILTER_CFG_MAX      16  /* RECHORD.CFG field size incl. NUL     */
 
 typedef struct {
-    const char    *name;    /* short display label: "Fast-Lin" ...          */
-    const char    *config;  /* RECHORD.CFG identifier: "fast_lin" ...       */
+    const char    *name;    /* short display label: "Fast-Min" ...          */
+    const char    *config;  /* RECHORD.CFG identifier (historical, stable)  */
     const char    *hint;    /* one-line character hint                      */
-    uint8_t        reg;     /* CS43131 MAP 0x090000 value                   */
+    uint8_t        reg;     /* DAC MAP 0x090000 value                       */
     const uint8_t *glyph;   /* DAC_FILTER_GLYPH_W x H 1-bit bitmap          */
 } dac_filter_t;
 
@@ -41,7 +43,7 @@ const dac_filter_t *dac_filter_get(int index);
 
 /* Decode a RECHORD.CFG value: a named identifier ("fast_lin", ...) or the
  * legacy 1..5 number written by the previous firmware. Anything else falls
- * back to index 0 (Fast-Lin, the bring-up default). */
+ * back to index 0 (0x02 Fast-Min, the bring-up default). */
 int dac_filter_index_from_text(const char *text);
 
 #endif /* RECHORD_AUDIO_DAC_FILTER_H */

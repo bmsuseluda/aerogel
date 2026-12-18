@@ -8,6 +8,8 @@
 #include "folder_sort.h"
 #include "scratch.h"
 
+uint8_t fsort_off;
+
 #ifdef BOARD_AP30
 #include "startup/apx.h"
 
@@ -54,7 +56,7 @@ int fsort_list(const char *dir, uint32_t start, fs_dirent_t *out,
     void *work;
     int r = -1;
 
-    if (scratch_claim(SCRATCH_OWNER_SORT) != 0) {
+    if (!fsort_off && scratch_claim(SCRATCH_OWNER_SORT) != 0) {
         work = fsort_work(&bytes);
         if (work != 0)
             r = fsort_page(dir, start, out, raw, max, out_count, out_total,

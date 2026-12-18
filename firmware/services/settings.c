@@ -17,6 +17,7 @@
  */
 #include "settings.h"
 
+#include <stddef.h>
 #include <string.h>
 
 /* Line scratch for streaming parse. */
@@ -53,6 +54,7 @@ void settings_defaults(settings_t *s)
     memcpy(s->bt_level, "louder", 7);   /* wired level = ReChord's old behaviour */
     memcpy(s->gain, "low", 4);          /* AP30 headphone gain: low/high */
     memcpy(s->hidden, "hide", 5);       /* dot-named entries in lists: hide/show */
+    memcpy(s->sort, "on", 3);           /* Files A-Z (folder_sort.h): on/off */
     memcpy(s->vol_show, "db", 3);       /* volume shown as db / pct */
     memcpy(s->vol_step, "1", 2);        /* dB per wheel / key step: 1 / 5 / 10 */
     memcpy(s->battery, "both", 5);      /* title row battery: both/icon/pct */
@@ -126,6 +128,52 @@ static char *trim(char *s)
     return s;
 }
 
+/* Every key, in file order: parsing and writing both walk this table. size is
+ * the text field's capacity (longer values are truncated), 0 = an int.
+ * dac_filter is kept verbatim (named identifiers and the legacy 1..5 numbers
+ * are both valid, settings_schema.c decodes them), and so is theme_opts (the
+ * theme module owns its "<id>:<digits>;..." format). */
+typedef struct {
+    const char *key;
+    unsigned short off, size;
+} cfg_key_t;
+#define K_STR(k, f) { k, offsetof(settings_t, f), sizeof(((settings_t *)0)->f) }
+#define K_INT(k, f) { k, offsetof(settings_t, f), 0 }
+static const cfg_key_t k_keys[] = {
+    K_STR("play", play),
+    K_INT("brightness", brightness),
+    K_INT("screen_off", screen_off_min),
+    K_INT("auto_off", auto_off_min),
+    K_STR("usb", usb),
+    K_STR("resume", resume),
+    K_STR("strip", strip),
+    K_STR("tags", tags),
+    K_STR("cpu", cpu),
+    K_INT("volume", volume),
+    K_STR("browse", browse),
+    K_INT("cursor", cursor),
+    K_STR("shuffle", shuffle),
+    K_STR("repeat_mode", repeat_mode),
+    K_STR("fade", fade),
+    K_STR("theme", theme),
+    K_STR("replaygain", replaygain),
+    K_STR("vol_orient", vol_orient),
+    K_STR("hold_vol", hold_vol),
+    K_STR("dac_filter", dac_filter),
+    K_STR("bt_level", bt_level),
+    K_STR("gain", gain),
+    K_STR("hidden", hidden),
+    K_STR("sort", sort),
+    K_STR("vol_show", vol_show),
+    K_STR("vol_step", vol_step),
+    K_STR("battery", battery),
+    K_STR("scrobble", scrobble),
+    K_STR("clock", clock),
+    K_STR("lr", lr),
+    K_STR("theme_opts", theme_opts),
+};
+#define KEY_COUNT (sizeof k_keys / sizeof k_keys[0])
+
 /* Apply one "key=value" line. Returns 1 if a known key was applied,
  * 0 if the line was ignored. */
 static int parse_line(char *line, settings_t *s)
@@ -146,76 +194,18 @@ static int parse_line(char *line, settings_t *s)
     val = trim(eq + 1);
     key = trim(key);            /* re-trim: " key " before '=' */
 
-    /* Fixed key schema. Field sizes are the struct's array sizes minus 1;
-     * copy_value truncates anything longer. */
-    if (strcmp(key, "play") == 0) {
-        copy_value(s->play, sizeof(s->play), val);
-    } else if (strcmp(key, "brightness") == 0) {
-        (void)parse_int(val, &s->brightness);
-    } else if (strcmp(key, "screen_off") == 0) {
-        (void)parse_int(val, &s->screen_off_min);
-    } else if (strcmp(key, "auto_off") == 0) {
-        (void)parse_int(val, &s->auto_off_min);
-    } else if (strcmp(key, "usb") == 0) {
-        copy_value(s->usb, sizeof(s->usb), val);
-    } else if (strcmp(key, "resume") == 0) {
-        copy_value(s->resume, sizeof(s->resume), val);
-    } else if (strcmp(key, "strip") == 0) {
-        copy_value(s->strip, sizeof(s->strip), val);
-    } else if (strcmp(key, "tags") == 0) {
-        copy_value(s->tags, sizeof(s->tags), val);
-    } else if (strcmp(key, "cpu") == 0) {
-        copy_value(s->cpu, sizeof(s->cpu), val);
-    } else if (strcmp(key, "volume") == 0) {
-        (void)parse_int(val, &s->volume);
-    } else if (strcmp(key, "browse") == 0) {
-        copy_value(s->browse, sizeof(s->browse), val);
-    } else if (strcmp(key, "cursor") == 0) {
-        (void)parse_int(val, &s->cursor);
-    } else if (strcmp(key, "shuffle") == 0) {
-        copy_value(s->shuffle, sizeof(s->shuffle), val);
-    } else if (strcmp(key, "repeat_mode") == 0) {
-        copy_value(s->repeat_mode, sizeof(s->repeat_mode), val);
-    } else if (strcmp(key, "fade") == 0) {
-        copy_value(s->fade, sizeof(s->fade), val);
-    } else if (strcmp(key, "theme") == 0) {
-        copy_value(s->theme, sizeof(s->theme), val);
-    } else if (strcmp(key, "replaygain") == 0) {
-        copy_value(s->replaygain, sizeof(s->replaygain), val);
-    } else if (strcmp(key, "vol_orient") == 0) {
-        copy_value(s->vol_orient, sizeof(s->vol_orient), val);
-    } else if (strcmp(key, "hold_vol") == 0) {
-        copy_value(s->hold_vol, sizeof(s->hold_vol), val);
-    } else if (strcmp(key, "dac_filter") == 0) {
-        /* Kept verbatim: named identifiers and the legacy 1..5 numbers are
-         * both valid, and the view glue (settings_schema.c) decodes them. */
-        copy_value(s->dac_filter, sizeof(s->dac_filter), val);
-    } else if (strcmp(key, "bt_level") == 0) {
-        copy_value(s->bt_level, sizeof(s->bt_level), val);
-    } else if (strcmp(key, "gain") == 0) {
-        copy_value(s->gain, sizeof(s->gain), val);
-    } else if (strcmp(key, "hidden") == 0) {
-        copy_value(s->hidden, sizeof(s->hidden), val);
-    } else if (strcmp(key, "vol_show") == 0) {
-        copy_value(s->vol_show, sizeof(s->vol_show), val);
-    } else if (strcmp(key, "vol_step") == 0) {
-        copy_value(s->vol_step, sizeof(s->vol_step), val);
-    } else if (strcmp(key, "battery") == 0) {
-        copy_value(s->battery, sizeof(s->battery), val);
-    } else if (strcmp(key, "scrobble") == 0) {
-        copy_value(s->scrobble, sizeof(s->scrobble), val);
-    } else if (strcmp(key, "clock") == 0) {
-        copy_value(s->clock, sizeof(s->clock), val);
-    } else if (strcmp(key, "lr") == 0) {
-        copy_value(s->lr, sizeof(s->lr), val);
-    } else if (strcmp(key, "theme_opts") == 0) {
-        /* Per-theme option selections ("<id>:<digits>;..."). Opaque text: the
-         * theme module owns the format, so it is stored verbatim. */
-        copy_value(s->theme_opts, sizeof(s->theme_opts), val);
-    } else {
-        return 0;               /* unknown key: ignored by design */
+    for (unsigned i = 0; i < KEY_COUNT; i++) {
+        char *field = (char *)s + k_keys[i].off;
+
+        if (strcmp(key, k_keys[i].key) != 0)
+            continue;
+        if (k_keys[i].size == 0)
+            (void)parse_int(val, (int *)(void *)field);
+        else
+            copy_value(field, k_keys[i].size, val);
+        return 1;
     }
-    return 1;
+    return 0;                   /* unknown key: ignored by design */
 }
 
 int settings_parse_text(const char *text, settings_t *s)
@@ -313,69 +303,16 @@ int settings_serialize_text(const settings_t *s, char *buf, unsigned long cap)
         return SETTINGS_ERR_FULL;
     }
 
-    /* Fixed schema order (drop-in familiar layout). */
-    if (emit(buf, cap, &pos, "play=") != 0 ||
-        emit(buf, cap, &pos, s->play) != 0 ||
-        emit(buf, cap, &pos, "\nbrightness=") != 0 ||
-        emit_int(buf, cap, &pos, s->brightness) != 0 ||
-        emit(buf, cap, &pos, "\nscreen_off=") != 0 ||
-        emit_int(buf, cap, &pos, s->screen_off_min) != 0 ||
-        emit(buf, cap, &pos, "\nauto_off=") != 0 ||
-        emit_int(buf, cap, &pos, s->auto_off_min) != 0 ||
-        emit(buf, cap, &pos, "\nusb=") != 0 ||
-        emit(buf, cap, &pos, s->usb) != 0 ||
-        emit(buf, cap, &pos, "\nresume=") != 0 ||
-        emit(buf, cap, &pos, s->resume) != 0 ||
-        emit(buf, cap, &pos, "\nstrip=") != 0 ||
-        emit(buf, cap, &pos, s->strip) != 0 ||
-        emit(buf, cap, &pos, "\ntags=") != 0 ||
-        emit(buf, cap, &pos, s->tags) != 0 ||
-        emit(buf, cap, &pos, "\ncpu=") != 0 ||
-        emit(buf, cap, &pos, s->cpu) != 0 ||
-        emit(buf, cap, &pos, "\nvolume=") != 0 ||
-        emit_int(buf, cap, &pos, s->volume) != 0 ||
-        emit(buf, cap, &pos, "\nbrowse=") != 0 ||
-        emit(buf, cap, &pos, s->browse) != 0 ||
-        emit(buf, cap, &pos, "\ncursor=") != 0 ||
-        emit_int(buf, cap, &pos, s->cursor) != 0 ||
-        emit(buf, cap, &pos, "\nshuffle=") != 0 ||
-        emit(buf, cap, &pos, s->shuffle) != 0 ||
-        emit(buf, cap, &pos, "\nrepeat_mode=") != 0 ||
-        emit(buf, cap, &pos, s->repeat_mode) != 0 ||
-        emit(buf, cap, &pos, "\nfade=") != 0 ||
-        emit(buf, cap, &pos, s->fade) != 0 ||
-        emit(buf, cap, &pos, "\ntheme=") != 0 ||
-        emit(buf, cap, &pos, s->theme) != 0 ||
-        emit(buf, cap, &pos, "\nreplaygain=") != 0 ||
-        emit(buf, cap, &pos, s->replaygain) != 0 ||
-        emit(buf, cap, &pos, "\nvol_orient=") != 0 ||
-        emit(buf, cap, &pos, s->vol_orient) != 0 ||
-        emit(buf, cap, &pos, "\nhold_vol=") != 0 ||
-        emit(buf, cap, &pos, s->hold_vol) != 0 ||
-        emit(buf, cap, &pos, "\ndac_filter=") != 0 ||
-        emit(buf, cap, &pos, s->dac_filter) != 0 ||
-        emit(buf, cap, &pos, "\nbt_level=") != 0 ||
-        emit(buf, cap, &pos, s->bt_level) != 0 ||
-        emit(buf, cap, &pos, "\ngain=") != 0 ||
-        emit(buf, cap, &pos, s->gain) != 0 ||
-        emit(buf, cap, &pos, "\nhidden=") != 0 ||
-        emit(buf, cap, &pos, s->hidden) != 0 ||
-        emit(buf, cap, &pos, "\nvol_show=") != 0 ||
-        emit(buf, cap, &pos, s->vol_show) != 0 ||
-        emit(buf, cap, &pos, "\nvol_step=") != 0 ||
-        emit(buf, cap, &pos, s->vol_step) != 0 ||
-        emit(buf, cap, &pos, "\nbattery=") != 0 ||
-        emit(buf, cap, &pos, s->battery) != 0 ||
-        emit(buf, cap, &pos, "\nscrobble=") != 0 ||
-        emit(buf, cap, &pos, s->scrobble) != 0 ||
-        emit(buf, cap, &pos, "\nclock=") != 0 ||
-        emit(buf, cap, &pos, s->clock) != 0 ||
-        emit(buf, cap, &pos, "\nlr=") != 0 ||
-        emit(buf, cap, &pos, s->lr) != 0 ||
-        emit(buf, cap, &pos, "\ntheme_opts=") != 0 ||
-        emit(buf, cap, &pos, s->theme_opts) != 0 ||
-        emit(buf, cap, &pos, "\n") != 0) {
-        return SETTINGS_ERR_FULL;
+    for (unsigned i = 0; i < KEY_COUNT; i++) {
+        const char *field = (const char *)s + k_keys[i].off;
+
+        if (emit(buf, cap, &pos, k_keys[i].key) != 0 ||
+            emit(buf, cap, &pos, "=") != 0 ||
+            (k_keys[i].size == 0
+                 ? emit_int(buf, cap, &pos, *(const int *)(const void *)field)
+                 : emit(buf, cap, &pos, field)) != 0 ||
+            emit(buf, cap, &pos, "\n") != 0)
+            return SETTINGS_ERR_FULL;
     }
     return (int)pos;
 }

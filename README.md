@@ -2,7 +2,7 @@
 
 # Aerogel
 
-### *it just works.*
+### *"it just works."*
 
 **A free, open-source replacement firmware for the Hidizs AP30.**
 
@@ -73,10 +73,10 @@ on-chip RAM, and after v1.6.0 this is what is left:
 
 | Area | Size | Free |
 |---|---|---|
-| Main code (flashed) | 196 KB | about 90 bytes |
+| Main code (flashed) | 196 KB | about 1.6 KB |
 | Second code window (flashed) | 20 KB | about 90 bytes |
-| SD-card code (`aerogel.apx`) | 35 KB | about 400 bytes |
-| Working RAM | 245 KB | about 480 bytes |
+| SD-card code (`aerogel.apx`) | 35 KB | about 420 bytes |
+| Working RAM | 245 KB | about 470 bytes |
 
 What this means going forward:
 

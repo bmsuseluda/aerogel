@@ -55,7 +55,30 @@ cp "$ROOT/LICENSE" "$D/LICENSE.txt"
 for f in "$D/README.txt" "$D/Install-Aerogel.cmd" "$D/Install-Aerogel.ps1" "$D/rkdeveloptool/README.txt"; do
     sed -i 's/\r$//; s/$/\r/' "$f"
 done
+# The macOS scripts need LF line endings, also when packed on Windows.
+for f in "$D/install-aerogel.py" "$D/Install-Aerogel.command" \
+         "$D/build-rkdeveloptool-mac.sh" "$D/patch-rkdeveloptool-echo-mini.sh"; do
+    sed -i 's/\r$//' "$f"
+done
 PY="${PYTHON:-$(command -v python3 || command -v python)}"
-( cd "$ROOT/dist" && "$PY" -m zipfile -c "$NAME.zip" "$NAME" )
+# Unix modes are written explicitly: Windows has no executable bit, and
+# Finder only runs a .command file that has it.
+( cd "$ROOT/dist" && "$PY" - "$NAME" <<'EOF'
+import os, sys, zipfile
+name = sys.argv[1]
+run = ("install-aerogel.py", ".command", ".sh")
+with zipfile.ZipFile(name + ".zip", "w", zipfile.ZIP_DEFLATED) as z:
+    for root, dirs, files in os.walk(name):
+        dirs.sort()
+        for f in sorted(files):
+            p = os.path.join(root, f)
+            i = zipfile.ZipInfo.from_file(p, p.replace(os.sep, "/"))
+            i.create_system = 3
+            i.external_attr = (0o100755 if f.endswith(run) else 0o100644) << 16
+            i.compress_type = zipfile.ZIP_DEFLATED
+            with open(p, "rb") as src:
+                z.writestr(i, src.read())
+EOF
+)
 ( cd "$ROOT/dist" && sha256sum "$NAME.zip" > "$NAME.zip.sha256" )
 echo "dist/$NAME.zip"

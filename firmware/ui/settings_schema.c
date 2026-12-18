@@ -189,6 +189,7 @@ void settings_view_defaults(rechord_settings_t *s)
     s->dac_filter = 0;      /* Fast-Min = the 0x02 bring-up value */
     s->bt_level = 1;        /* Louder = the wired level ReChord always sent */
     s->hp_gain = 0;         /* AP30: low gain (1 V full scale) */
+    s->files_sort = 1;      /* Files A-Z */
     s->hide_dot = 1;        /* hide .Trashes, .Spotlight-V100, ._* ... */
     s->vol_pct = 0;         /* volume in dB */
     s->vol_step = 1;        /* 1 dB per wheel / key step */
@@ -315,6 +316,7 @@ void settings_view_from_store(const settings_t *in, rechord_settings_t *out)
     out->dac_filter = dac_filter_index_from_text(in->dac_filter);
     out->bt_level = (strcmp(in->bt_level, "standard") == 0) ? 0 : 1;
     out->hp_gain = (strcmp(in->gain, "high") == 0) ? 1 : 0;
+    out->files_sort = strcmp(in->sort, "off") != 0;
     out->hide_dot = (strcmp(in->hidden, "show") == 0) ? 0 : 1;
     out->vol_pct = (strcmp(in->vol_show, "pct") == 0) ? 1 : 0;
     out->vol_step = (strcmp(in->vol_step, "10") == 0) ? 10
@@ -387,6 +389,7 @@ void settings_view_to_store(const rechord_settings_t *in, settings_t *out)
     snprintf(out->bt_level, sizeof out->bt_level, "%s",
              in->bt_level ? "louder" : "standard");
     snprintf(out->gain, sizeof out->gain, "%s", in->hp_gain ? "high" : "low");
+    snprintf(out->sort, sizeof out->sort, "%s", in->files_sort ? "on" : "off");
     snprintf(out->hidden, sizeof out->hidden, "%s", in->hide_dot ? "hide" : "show");
     snprintf(out->vol_show, sizeof out->vol_show, "%s", in->vol_pct ? "pct" : "db");
     snprintf(out->vol_step, sizeof out->vol_step, "%d", in->vol_step);

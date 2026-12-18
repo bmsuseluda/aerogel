@@ -60,6 +60,7 @@
 #include "ui/screens/screens.h"
 #include "ui/screens/theme_ui.h"
 #include "ui/screens/skin_screen.h"
+#include "services/folder_sort.h"
 #include "player/bfs.h"     /* phase 3: A-side file service for Core B */
 #include "rechord_version.h"
 
@@ -1933,6 +1934,17 @@ static void hidden_toggle(void)
     settings_screen_set_hidden(!settings_screen_get()->hide_dot);
 }
 
+/* Files: folders first and A-Z, or the order the card stores. */
+static const char *sort_text(void)
+{
+    return settings_screen_get()->files_sort ? "On" : "Off";
+}
+
+static void sort_toggle(void)
+{
+    settings_screen_set_files_sort(!settings_screen_get()->files_sort);
+}
+
 /* Battery in the title row: Both -> Icon -> Percent -> Both. */
 static const char *batt_text(void)
 {
@@ -1972,6 +1984,7 @@ static void datetime_open(void)
 static const menu_item_t k_sys_items[] = {
 #ifdef BOARD_AP30
     { "Hidden files",  hidden_text, hidden_toggle },
+    { "Sort files",    sort_text,   sort_toggle },
     { "Battery",       batt_text,   batt_cycle },
     { "Left/Right",    lr_text,     lr_toggle },
     { "Date & time",   NULL,        datetime_open },
@@ -2575,6 +2588,7 @@ void ap_ui_loop(void)
     player_set_gain(settings_screen_get()->hp_gain);
 #ifdef BOARD_AP30
     fs_set_hide_dot(settings_screen_get()->hide_dot);
+    fsort_off = !settings_screen_get()->files_sort;
 #endif
     display_set_brightness(settings_screen_get()->brightness);
     player_screen_set_volume(player_get_volume());

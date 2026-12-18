@@ -485,12 +485,20 @@ static void browser_screen_handle_event(const input_event_t *ev)
                 const uint16_t *list = 0;
                 int start = -1;
 
+                /* Unsorted Files: the index queue is A-Z, so take the
+                 * folder's own listing to match the screen. */
+                rc = fsort_off ? browser_play_folder(s_state.path,
+                                                     (uint32_t)s_win_raw[widx])
+                               : PLAYER_ERR;
                 /* BRNOMT-90/98: queue the whole folder and resolve the start
                  * position during that same scan (no second pass over the
                  * index, which used to be one media_db_get per track). */
-                if (mq_folder_init_start(s_state.path, full, &start) == 0)
+                if (rc != PLAYER_OK &&
+                    mq_folder_init_start(s_state.path, full, &start) == 0)
                     list = mq_filter_indices(&n);
-                if (start >= 0 && list != 0) {
+                if (rc == PLAYER_OK) {
+                    /* playing in card order */
+                } else if (start >= 0 && list != 0) {
                     /* Source first: ReplayGain AUTO resolves the first track
                      * against the playback context. */
                     player_set_queue_source(PLAYER_QUEUE_FOLDER, "", -1);

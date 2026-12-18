@@ -12,6 +12,9 @@
 | Volume wheel | Volume, everywhere (with an on-screen overlay) | Volume |
 | Power | Short press: screen off / on. Hold: switch off | |
 
+**Settings → System → Sort files**: On lists folders first, then files, A–Z;
+Off keeps the order stored on the card. Playing from Files follows the list.
+
 **Settings → System → Left/Right** changes D-pad Left / Right in Files and
 the Library lists: **Open** (Right opens, like A; Left does nothing) or
 **Page** (Left = one page up, Right = one page down; hold to keep going).

@@ -63,6 +63,10 @@ int fsort_list(const char *dir, uint32_t start, fs_dirent_t *out,
  * another build): sort nothing then, use the region as usual. */
 void *fsort_work(uint32_t *bytes);
 
+/* System > Sort files = Off: lists and folder play lists keep the card's
+ * order. Set from the settings at boot and on a change. */
+extern uint8_t fsort_off;
+
 /* ---- the sort itself (folder_sort.c; on AP30 it runs from sort.ovl) ---- */
 
 /* fsort_list's sorted path, with the caller's working memory (fsort_work).

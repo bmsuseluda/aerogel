@@ -16,6 +16,8 @@ rebuild is needed.
   is sorted once; when it changes (copied from a PC, another card, the
   hidden-files setting) it is sorted again by itself the next time it is
   opened.
+- **Settings → System → Sort files** turns the sorting off: Files shows the
+  order the card stores, and playing from Files follows it. On by default.
 - **Playing a folder that is not in the library index yet follows the same
   order**, so Next and Previous match the list on screen.
 - **Files opens on the SD card** instead of a list with the SD card as its
@@ -35,6 +37,9 @@ rebuild is needed.
 - **Plugging into a charger no longer asks for a USB mode** (#12). The
   question appears only when a computer answers on the cable, about a second
   after you plug it in.
+- **Quick settings: a long track name no longer covers the "Track" label.**
+  The last row is now just the name of the track that Favourite and Add to
+  playlist act on.
 
 ### Under the hood
 
@@ -42,6 +47,8 @@ rebuild is needed.
   Files needs it, into the 32 KB work area the library index and USB storage
   also use, so it takes almost no room in the flashed firmware. The same
   loader checks `aerogel.apx` and `sort.ovl` against this firmware build.
+- The settings file is read and written from one key table, which frees about
+  1.6 KB of main code.
 
 ### Limitations
 

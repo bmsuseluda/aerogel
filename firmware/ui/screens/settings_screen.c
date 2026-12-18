@@ -33,6 +33,7 @@
 #ifdef BOARD_AP30
 #include "../../startup/apx.h"
 #include "../../services/fs.h"
+#include "../../services/folder_sort.h"
 #endif
 
 static rechord_settings_t s_settings;
@@ -558,6 +559,14 @@ void settings_screen_set_hidden(int hide)
 {
     s_settings.hide_dot = hide ? 1 : 0;
     fs_set_hide_dot(s_settings.hide_dot);
+    settings_screen_store();
+}
+
+/* System > Sort files: A-Z, or the order the card stores. */
+void settings_screen_set_files_sort(int on)
+{
+    s_settings.files_sort = on != 0;
+    fsort_off = !on;
     settings_screen_store();
 }
 

@@ -11,7 +11,7 @@ storage yet (an SD NAND chip that Aerogel has no driver for so far).
 | Card type | microSD, SDHC or SDXC |
 | Capacity | No fixed limit. Larger libraries take longer to index |
 | File system | **FAT32 or exFAT**. NTFS, ext4 and APFS are **not** supported |
-| Partitioning | One partition. An MBR partition table or a "superfloppy" (no partition table) both work |
+| Partitioning | One partition. An MBR partition table or a "superfloppy" (no partition table) both work. **GPT does not**: on a Mac, pick *Master Boot Record* as the scheme in Disk Utility |
 | Allocation unit | Any. The Windows default is fine |
 | Free space | **8 MB or more** for `/.rechord` (font about 1.5 MB, index, log), plus your music |
 | Write protection | Must be writable. Aerogel writes settings and the index to the card |
@@ -62,6 +62,9 @@ Limits:
   you can still open them from **Files**.
 - Library tags (artist, album, …) are shortened to 24 bytes for the lists.
   Now Playing shows the full title.
+- Keep single files under **2 GB**.
+- **Files** sorts folders of up to 2048 entries; larger ones show the order
+  stored on the card.
 - Long file names and Unicode names are supported. Chinese, Japanese and
   Korean characters show only when `FONT12.BIN` is present.
 

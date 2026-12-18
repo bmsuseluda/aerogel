@@ -191,6 +191,7 @@ void settings_screen_set_hidden(int hide);         /* System; saves       */
 void settings_screen_set_batt_show(int mode);      /* 0 both,1 icon,2 pct */
 void settings_screen_set_scrobble(int on);
 void settings_screen_set_clock_bar(int on);
+void settings_screen_set_files_sort(int on);
 void settings_screen_set_lr_page(int on);
 
 /* Quick settings (MENU button): Shuffle, Repeat, Playlist. The playlist view

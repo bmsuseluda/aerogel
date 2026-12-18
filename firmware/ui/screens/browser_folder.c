@@ -37,7 +37,7 @@ int browser_folder_queue(const char *dir, uint32_t target, uint8_t *work,
 
     if (bytes < NEED_BYTES)
         return PLAYER_ERR;
-    sorted = fsort_order(dir, work, bytes, &sorted_n) == 0;
+    sorted = !fsort_off && fsort_order(dir, work, bytes, &sorted_n) == 0;
     order = (uint16_t *)(void *)work;
     audio = work + FSORT_MAX * 2u;
     list = (uint16_t *)(void *)(audio + BITMAP_BYTES);

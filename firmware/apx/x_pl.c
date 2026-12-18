@@ -1081,11 +1081,6 @@ static void q_add(void)
         toast("Too many screens open");
 }
 
-static const char *q_name(void)
-{
-    return s_qname;
-}
-
 /* The track the items act on: the row selected in the list under Quick
  * settings, else the one playing. */
 static int q_target(void)
@@ -1164,7 +1159,7 @@ int x_quick_tail(menu_item_t *it)
 {
     if (!s_qok)
         return 0;
-    it[0] = (menu_item_t){ "Track", q_name, 0 };
+    it[0] = (menu_item_t){ s_qname, 0, 0 };   /* a long name needs the row */
     return 1;
 }
 

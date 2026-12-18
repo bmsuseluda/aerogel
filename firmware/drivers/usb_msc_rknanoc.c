@@ -15,6 +15,7 @@
 #include "emmc.h"
 #include "rknanoc.h"
 #include "usb_msc.h"
+#include "fs.h"                      /* fs_pump */
 #include "../services/scratch.h"
 
 #define OTG(off)    (*(volatile uint32_t *)(0x60080000u + (off)))
@@ -631,6 +632,17 @@ static void hw_off(void)
     cru_gate(0x6A, 0);
 }
 
+/* Soft-disconnect hold past the host's ~100 ms unplug debounce. The host
+ * probe (ap_ui.c) runs this while music plays: keep the decoder fed. */
+static void debounce_hold(void)
+{
+    for (int i = 0; i < 15; i++) {
+        rk_delay_us(10000);
+        if (fs_pump)
+            fs_pump();
+    }
+}
+
 static void core_init(void)
 {
     uint32_t depth;
@@ -683,7 +695,7 @@ static void core_init(void)
      * it past the hub debounce before connecting, so every init gives the
      * host a clean disconnect -> connect edge and a fresh enumeration. */
     OTG(DCTL) |= 2u;                                 /* soft disconnect */
-    rk_delay_us(150000);                             /* host debounce   */
+    debounce_hold();
     OTG(DCTL) &= ~2u;                                /* connect */
     bus_reset();
 }
@@ -696,6 +708,11 @@ void usb_dwc2_init(void)
     core_init();
 }
 
+int usb_host_seen(void)
+{
+    return (OTG(GINTSTS) & INT_RESET) != 0;
+}
+
 /* Clean teardown when leaving a USB mode (MSC -> CDC, CDC -> menu, ...):
  * SftDiscon first (drops the D+ pull-up), hold it past the host's unplug
  * debounce, flush the EP0/EP1/EP2 TX/RX FIFOs (GRSTCTL), then power the
@@ -705,7 +722,7 @@ void usb_dwc2_init(void)
 void usb_dwc2_stop(void)
 {
     OTG(DCTL) |= 2u;                                 /* soft disconnect */
-    rk_delay_us(150000);                             /* host debounce   */
+    debounce_hold();
     flush_fifos();           /* GRSTCTL 0x420 (all TX) + 0x10 (RX)      */
     hw_off();                                        /* PHY/GRF + CRU   */
 }

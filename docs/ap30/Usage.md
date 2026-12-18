@@ -196,7 +196,9 @@ The decoder file `.rechord/codecs/gb.bin` must be on the card too.
 
 ## USB
 
-When you plug a USB cable into a running player, it asks:
+When you connect a running player to a computer, it asks what to do. On a
+charger it doesn't ask; it just charges. (If the computer was asleep or took
+longer than 3 seconds to answer, unplug the cable and plug it in again.)
 
 - **USB DAC**: the AP30 becomes a USB sound card (UAC2, up to 24-bit/192 kHz).
   Windows 10/11, macOS and Linux need no driver. On the PC, pick the output

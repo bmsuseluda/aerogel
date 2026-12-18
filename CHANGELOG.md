@@ -30,13 +30,18 @@ rebuild is needed.
 
 - **Folder names in Files no longer end in `/`.**
 
+### Fixed
+
+- **Plugging into a charger no longer asks for a USB mode** (#12). The
+  question appears only when a computer answers on the cable, about a second
+  after you plug it in.
+
 ### Under the hood
 
 - The sort runs from the SD card: `/.rechord/sort.ovl` is loaded only while
   Files needs it, into the 32 KB work area the library index and USB storage
-  also use, so it takes no room in the flashed firmware (which had 48 bytes
-  left). The same loader checks `aerogel.apx` and `sort.ovl` against this
-  firmware build. The firmware itself grew by about 350 bytes.
+  also use, so it takes almost no room in the flashed firmware. The same
+  loader checks `aerogel.apx` and `sort.ovl` against this firmware build.
 
 ### Limitations
 
@@ -48,6 +53,8 @@ rebuild is needed.
 - **Without `sort.ovl`** (or with one from another release) Files shows the
   card's order, and a folder that is not in the index plays only the chosen
   track. Run the installer's **Set up the SD card**.
+- **A computer that is asleep, or takes longer than 3 seconds to answer, is
+  taken for a charger.** Unplug the cable and plug it in again.
 - **The first visit to a folder, or the first after it changed, takes a
   little longer** while it is sorted.
 

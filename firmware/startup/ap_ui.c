@@ -250,8 +250,24 @@ static int log_write_file(const char *path, const char *text, unsigned len)
 /* USB storage exposes the volume to the PC: flush the log first so the user
  * can read what just happened. */
 static void usb_storage_run(void);
+
+/* usb=ask: after the VBUS edge the player connects to the bus for up to 3 s
+ * and the chooser opens only if a host resets it. A charger never does
+ * (issue #12). ap_ms() at the start, 0 = not probing. */
+#define USB_PROBE_MS 3000u
+static unsigned s_usb_probe;
+
+static void usb_probe_stop(void)
+{
+    if (s_usb_probe != 0) {
+        s_usb_probe = 0;
+        usb_dwc2_stop();
+    }
+}
+
 static void usb_storage_entry(void)
 {
+    usb_probe_stop();
     /* The PC takes the card: pause first (the music is read from it). */
     (void)player_pause();
     (void)log_flush("usb");
@@ -936,6 +952,7 @@ static void power_off(const char *reason, int save)
 {
     int cable = usb_cable(), row = 2;
 
+    usb_probe_stop();
     log_printf("power: off (%s)%s", reason, cable ? ", cable in: park" : "");
     screen("Powering off");
     kv(1, "Reason", reason);
@@ -1334,6 +1351,7 @@ static void usb_dac_entry(void)
     usb_dac_diag_t diag = { 0 };     /* a BUSY exit leaves it unwritten */
     int r;
 
+    usb_probe_stop();
     usb_power_reset();
     (void)log_flush("usb-dac");
     player_pause();
@@ -1483,6 +1501,24 @@ static const ui_screen_t usb_choice_screen = {
     "usb-mode", usb_choice_on_enter, NULL, usb_choice_draw,
     usb_choice_handle_event,
 };
+
+/* ask: choose instead of silently opening storage. The stack holds
+ * UI_STACK_MAX screens and a full one made the push fail silently (the
+ * sporadic "no popup" with Library > lists > Now Playing open): drop the
+ * oldest covered screen above Home that is not Now Playing. */
+static void usb_choice_open(void)
+{
+    while (ui_stack_depth() >= UI_STACK_MAX) {
+        int i = 1;
+
+        while (i < ui_stack_depth() - 1 && ui_stack_at(i) == &player_screen)
+            i++;
+        if (!ui_remove_screen(i))
+            break;
+    }
+    if (!ui_push_screen(&usb_choice_screen))
+        log_printf("usb: chooser push failed, depth %d", ui_stack_depth());
+}
 
 /* Root of the Files browser: the only mounted volume ("/SD") when there is
  * just one, so the user does not have to pick it first; "/" (the volume
@@ -2677,7 +2713,7 @@ void ap_ui_loop(void)
         }
 
         /* VBUS edge: honor the usb setting. ask (the default) opens the
-         * storage/DAC/charge chooser instead of silently entering storage.
+         * storage/DAC/charge chooser if a PC is there (probe below).
          * While Hold is engaged the cable only charges; the combo must
          * unlock. */
         if (cable && !s_cable) {
@@ -2696,27 +2732,23 @@ void ap_ui_loop(void)
                 } else if (mode == 1) {
                     log_printf("usb: mode charge");
                 } else if (ui_top_screen() != &usb_choice_screen) {
-                    /* ask: choose instead of silently opening storage. The
-                     * stack holds UI_STACK_MAX screens and a full one made
-                     * the push fail silently (the sporadic "no popup" with
-                     * Library > lists > Now Playing open): drop the oldest
-                     * covered screen above Home that is not Now Playing. */
-                    while (ui_stack_depth() >= UI_STACK_MAX) {
-                        int i = 1;
-
-                        while (i < ui_stack_depth() - 1 &&
-                               ui_stack_at(i) == &player_screen)
-                            i++;
-                        if (!ui_remove_screen(i))
-                            break;
-                    }
-                    if (!ui_push_screen(&usb_choice_screen))
-                        log_printf("usb: chooser push failed, depth %d",
-                                   ui_stack_depth());
+                    usb_dwc2_init();      /* ask, once a host answers */
+                    s_usb_probe = now;
                 }
             }
         } else if (!cable && s_cable && ui_top_screen() == &usb_choice_screen) {
             ui_pop_screen();          /* cable pulled while choosing */
+        }
+        if (s_usb_probe != 0) {
+            int host = usb_host_seen();
+
+            if (host || !cable ||
+                (unsigned)(now - s_usb_probe) >= USB_PROBE_MS) {
+                usb_probe_stop();
+                log_printf("usb: host %d", host);
+                if (host && cable && !s_hold)
+                    usb_choice_open();
+            }
         }
         if (cable != s_cable) {
             s_cable_edge_ms = now;

@@ -2,7 +2,7 @@
 
 # Aerogel
 
-### *"it just works."*
+### *it just works.*
 
 **A free, open-source replacement firmware for the Hidizs AP30.**
 
@@ -69,14 +69,14 @@ whole list above works and has been tested on a v1.8.3 player. Each release
 is tested on the player before it ships.
 
 **Memory is nearly full.** The AP30 runs Aerogel from a few hundred KB of
-on-chip RAM, and after v1.5.0 this is what is left:
+on-chip RAM, and after v1.6.0 this is what is left:
 
 | Area | Size | Free |
 |---|---|---|
-| Main code (flashed) | 196 KB | about 290 bytes |
-| Second code window (flashed) | 20 KB | about 250 bytes |
+| Main code (flashed) | 196 KB | about 90 bytes |
+| Second code window (flashed) | 20 KB | about 90 bytes |
 | SD-card code (`aerogel.apx`) | 35 KB | about 400 bytes |
-| Working RAM | 245 KB | about 520 bytes |
+| Working RAM | 245 KB | about 480 bytes |
 
 What this means going forward:
 
@@ -90,11 +90,12 @@ What this means going forward:
   - the decode core's program (74 KB) is part of the flashed image and
     could move to the SD card, like the extra decoders did;
   - more screens could move into `aerogel.apx`, each one freeing main code
-    but making the feature depend on the SD card files.
-- **Things that do not fit now:** sorted Files (needs a whole folder in
-  RAM), a battery-backed clock (no such hardware), native DSD / DoP and
-  rates above 192 kHz (the I2S path stops there), and Bluetooth codecs
-  other than SBC.
+    but making the feature depend on the SD card files;
+  - code that runs only now and then can load from the card when needed, the
+    way sorting in Files does.
+- **Things that do not fit now:** a battery-backed clock (no such hardware),
+  native DSD / DoP and rates above 192 kHz (the I2S path stops there), and
+  Bluetooth codecs other than SBC.
 
 Feature requests are still welcome as
 [issues](https://github.com/mime-r/aerogel/issues): small ones may fit, and

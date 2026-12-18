@@ -11,12 +11,12 @@ This takes about 10 minutes the first time and 2 minutes after that.
 
 | | |
 |---|---|
-| PC | Windows 10 or 11, 64-bit. For Linux or macOS, see [Building → manual install](Building.md#manual-install-linux--macos--advanced) |
+| PC | Windows 10 or 11, 64-bit, or a Mac (see [macOS](#macos)). For Linux, see [Building → manual install](Building.md#manual-install-linux--macos--advanced) |
 | Cable | A USB-C **data** cable. Charge-only cables do not work |
 | Player | A Hidizs AP30 running stock firmware **v1.7.8** or **v1.8.3**, or any Aerogel build |
 | Stock file | The official Hidizs update file for that version: `HIFIYF18.IMG` (v1.7.8) or `HIFIYF23.IMG` (v1.8.3) |
 | SD card | microSD formatted FAT32 or exFAT, see [SD card](SD-Card.md) |
-| Driver | WinUSB for the recovery device, installed once with [Zadig](https://zadig.akeo.ie) |
+| Driver | Windows: WinUSB for the recovery device, installed once with [Zadig](https://zadig.akeo.ie). Mac: none |
 
 ### Why the installer needs the stock file
 
@@ -143,6 +143,45 @@ index**.)
 
 Doing it by hand works too: copy the `sd\.rechord` folder from the zip to the
 root of the card. See [SD card](SD-Card.md).
+
+## macOS
+
+The Mac installer does the same as the Windows one (same checks, backup,
+image and SD card step), as a Terminal script: `Install-Aerogel.command` and
+`install-aerogel.py`, in the release zip and in `ap30/installer/`.
+
+1. **One time: build the USB tool.** The installer needs the *patched*
+   rkdeveloptool (see [Building → rkdeveloptool](Building.md#rkdeveloptool));
+   upstream's, and Homebrew's `rkdeveloptool` formula, can wedge the player.
+   With [Homebrew](https://brew.sh) installed, run in Terminal:
+
+   ```sh
+   bash build-rkdeveloptool-mac.sh
+   ```
+
+   It installs libusb and the build tools with Homebrew, downloads
+   rkdeveloptool, applies the patch and puts the program in
+   `rkdeveloptool/rkdeveloptool` next to the installer.
+2. **Start the installer:** double-click `Install-Aerogel.command` (the first
+   time: right-click → Open), or run `python3 install-aerogel.py` in
+   Terminal. Choose **1. Install or update Aerogel**.
+3. Follow steps 3, 5, 6 and 7 above. A Mac needs no driver (step 4) and plays
+   no sound when the player enters recovery mode: keep holding RIGHT until the
+   installer says *Player found*.
+4. The SD card step lists the external drives; the card must be FAT32
+   ("MS-DOS (FAT)" in Disk Utility) or exFAT. The installer copies the files
+   without Finder metadata (no `._` files) and keeps Spotlight off the card.
+
+Command line:
+
+```sh
+python3 install-aerogel.py install [--stock ~/Downloads/HIFIYF23.IMG] [--bin aerogel_ap30.bin] [--yes]
+python3 install-aerogel.py restore          # back to the stock version you installed over
+python3 install-aerogel.py check            # what is installed?
+python3 install-aerogel.py backup           # backup only
+python3 install-aerogel.py sdcard [--sd /Volumes/AP30]
+python3 install-aerogel.py image --out out  # build image_sectors.bin, no player needed
+```
 
 ## Updating Aerogel
 

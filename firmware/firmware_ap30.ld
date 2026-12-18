@@ -146,6 +146,7 @@ SECTIONS
         *bt_gate.o(.text* .rodata*)           /* Bluetooth gate to aerogel.apx */
         /* crash_record.o back in FW_CODE: room here for PNG covers in art_embed */
         *media_scan.o(.text* .rodata*)        /* index walk (cold; room for diagnostics) */
+        *scratch.o(.text* .rodata*)           /* scratch owner (room for the sort loader) */
         . = ALIGN(4);
     } > FW_CODE2
 
@@ -187,8 +188,9 @@ SECTIONS
 
     .text : ALIGN(4)   /* not ".text ALIGN(4) :": that would take '.' from .text2 */
     {
-        *(.text*)
-        *(.rodata*)
+        /* folder_sort, browser_folder: not flashed, they run from sort.ovl */
+        *(EXCLUDE_FILE(*folder_sort.o *folder_sort_hdr.o *browser_folder.o) .text*)
+        *(EXCLUDE_FILE(*folder_sort.o *folder_sort_hdr.o *browser_folder.o) .rodata*)
         /* unwind metadata emitted by the ARM EABI compiler */
         *(.ARM.extab*)
         *(.ARM.exidx*)
@@ -209,6 +211,34 @@ SECTIONS
         _data_end = .;
     } > FW_RAM AT> FW_CODE
     ASSERT(ap_ram_vectors == 0x03004000, "ROM enters via the VT at the start of .data")
+
+    /* ---- scratch region + sort.ovl (code loaded on demand) ------------ */
+    /* The 32 KiB scratch region (services/scratch.c) and the Files sort
+       (services/folder_sort.c) share one address: the sort is linked to run
+       from the start of the region and folder_sort_res.c copies it there
+       from /.rechord/sort.ovl while it holds the region, using the rest as
+       working memory. Not part of the flashed image (build.sh extracts
+       .ovl_sort); the LMA is a dummy outside the address map. The region is
+       outside [_bss_start, _bss_end), so it is not zeroed at boot (no owner
+       relies on that). */
+    OVERLAY ALIGN(8) : AT (0x70000000)
+    {
+        .scratch_ram
+        {
+            *scratch.o(.bss.scratch_region)
+        }
+        .ovl_sort
+        {
+            _ovl_sort_start = .;
+            KEEP(*(.ovl_sort_hdr))
+            *folder_sort.o(.text* .rodata*)
+            *browser_folder.o(.text* .rodata*)  /* unindexed folder play list */
+            . = ALIGN(4);
+            _ovl_sort_end = .;
+        }
+    } > FW_RAM
+    ASSERT(SIZEOF(.scratch_ram) == 32768, "the scratch region must be .scratch_ram")
+    ASSERT(SIZEOF(.ovl_sort) <= 4096, "sort.ovl: at most 4 KiB (browser_play_folder needs the rest)")
 
     /* ---- SYS_DATA: zero-initialized data (bounded, NOLOAD) ----------- */
     /* PowerOn_Reset zeroes exactly [_bss_start, _bss_end); keep this span

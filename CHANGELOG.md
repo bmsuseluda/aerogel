@@ -1,5 +1,56 @@
 # Aerogel changelog
 
+## v1.6.0, 2026-12-18
+
+Update with the installer: **1. Install or update Aerogel**, then let it
+finish **Set up the SD card** (it copies the new `aerogel.apx` and the new
+`sort.ovl`; the old `aerogel.apx` is refused by this firmware). No index
+rebuild is needed.
+
+### New
+
+- **Files is sorted.** Folders come first, then files, A–Z. Upper and lower
+  case sort together, and numbers sort by value ("2 Track" before
+  "10 Track"), the same order the Library's folder queues use. The order is
+  kept on the card (`/.rechord/SORT.IDX`, created on first use), so a folder
+  is sorted once; when it changes (copied from a PC, another card, the
+  hidden-files setting) it is sorted again by itself the next time it is
+  opened.
+- **Playing a folder that is not in the library index yet follows the same
+  order**, so Next and Previous match the list on screen.
+- **Files opens on the SD card** instead of a list with the SD card as its
+  only entry. Back at the top of the card leaves Files.
+- **Installer for macOS** (`Install-Aerogel.command` / `install-aerogel.py`):
+  the same steps, checks and backups as the Windows installer, no driver
+  needed. The USB tool is built once on the Mac with
+  `build-rkdeveloptool-mac.sh` (needs Homebrew). See
+  [Installation → macOS](docs/ap30/Installation.md#macos).
+
+### Changed
+
+- **Folder names in Files no longer end in `/`.**
+
+### Under the hood
+
+- The sort runs from the SD card: `/.rechord/sort.ovl` is loaded only while
+  Files needs it, into the 32 KB work area the library index and USB storage
+  also use, so it takes no room in the flashed firmware (which had 48 bytes
+  left). The same loader checks `aerogel.apx` and `sort.ovl` against this
+  firmware build. The firmware itself grew by about 350 bytes.
+
+### Limitations
+
+- **A folder with more than 2048 entries is not sorted**; it shows the order
+  it is stored in on the card, as before.
+- **Very large folders compare names on their first characters only**
+  (about 11 at 2048 entries; small folders use the whole name). Names that
+  are the same that far keep the card's order.
+- **Without `sort.ovl`** (or with one from another release) Files shows the
+  card's order, and a folder that is not in the index plays only the chosen
+  track. Run the installer's **Set up the SD card**.
+- **The first visit to a folder, or the first after it changed, takes a
+  little longer** while it is sorted.
+
 ## v1.5.0, 2026-12-17
 
 Update with the installer: **1. Install or update Aerogel**, then let it

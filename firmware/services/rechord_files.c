@@ -22,6 +22,7 @@
 #include "settings.h"
 
 #include "media_db.h"
+#include "folder_sort.h"
 #include "rechord_files.h"
 #include "bt_store.h"
 
@@ -129,6 +130,9 @@ int rechord_files_init(void)
         return FS_ERR_IO;
     if (fs_ensure_file(MEDIA_DB_B, 0u, 0) != FS_OK)
         return FS_ERR_IO;
+    /* Files browser order (folder_sort.c): created empty here, grown to its
+     * fixed size by the first sort, rewritten in place after that. */
+    (void)fs_ensure_file(FSORT_PATH, 0u, 0);
 
     /* Theme storage: create the directory and the active-id file only. Theme
      * packages (theme.cfg + skin + assets) are installed from storage; the

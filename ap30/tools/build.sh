@@ -31,13 +31,18 @@ arm-none-eabi-objcopy -O binary -j .vectors -j .text -j .data -j .text2 \
 # aerogel.apx (firmware/startup/apx.h): the FW_EXT code for the SD card.
 # Its CRC goes into the file's header and into the main image's
 # apx_expect_crc, so the player only runs the matching file.
+# sort.ovl (services/folder_sort.h): the Files sort, loaded on demand into
+# the scratch region. Same header and CRC scheme as aerogel.apx.
 arm-none-eabi-objcopy -O binary -j .apx "$OUT/rechord_ap.elf" "$OUT/aerogel.apx"
-addr=$(arm-none-eabi-nm "$OUT/rechord_ap.elf" | awk '$3 == "apx_expect_crc" {print $1}')
-"$PY" - "$OUT/aerogel.apx" "$OUT/aerogel_ap30.bin" "$addr" <<'PYEOF'
-import struct, sys, zlib
-apx, img, addr = sys.argv[1], sys.argv[2], int(sys.argv[3], 16)
+arm-none-eabi-objcopy -O binary -j .ovl_sort "$OUT/rechord_ap.elf" "$OUT/sort.ovl"
+stamp() {   # stamp <image file> <header magic> <firmware symbol for the CRC>
+    local addr
+    addr=$(arm-none-eabi-nm "$OUT/rechord_ap.elf" | awk -v s="$3" '$3 == s {print $1}')
+    "$PY" - "$1" "$OUT/aerogel_ap30.bin" "$addr" "$2" <<'PYEOF'
+import struct, sys, zlib, os
+apx, img, addr, magic = sys.argv[1], sys.argv[2], int(sys.argv[3], 16), int(sys.argv[4], 16)
 a = bytearray(open(apx, 'rb').read())
-assert struct.unpack_from('<I', a, 0)[0] == 0x58504141, 'apx header'
+assert struct.unpack_from('<I', a, 0)[0] == magic, 'header of ' + apx
 crc = zlib.crc32(bytes(a[16:])) & 0xFFFFFFFF
 struct.pack_into('<I', a, 12, crc)
 open(apx, 'wb').write(a)
@@ -46,8 +51,11 @@ off = addr - 0x03050000
 assert 0 <= off <= len(b) - 4 and struct.unpack_from('<I', b, off)[0] == 0
 struct.pack_into('<I', b, off, crc)
 open(img, 'wb').write(b)
-print('aerogel.apx: %d bytes, crc %08x' % (len(a), crc))
+print('%s: %d bytes, crc %08x' % (os.path.basename(apx), len(a), crc))
 PYEOF
+}
+stamp "$OUT/aerogel.apx" 0x58504141 apx_expect_crc
+stamp "$OUT/sort.ovl" 0x54524F53 fsort_expect_crc
 
 size=$(wc -c < "$OUT/aerogel_ap30.bin")
 if [ "$size" -gt $((0x38000)) ]; then

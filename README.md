@@ -2,7 +2,7 @@
 
 # Aerogel
 
-### *it just works.*
+### *"it just works."*
 
 **A free, open-source replacement firmware for the Hidizs AP30.**
 
@@ -142,10 +142,9 @@ big ones are noted for when memory is freed.
 - **No battery-backed clock.** The time survives the screen turning off and
   "off" with a cable in, but after a real power-off it carries on from when
   the player was switched off. Set it again or sync it from a PC.
-- **Files is not sorted**; it shows the order the folder is stored in on the
-  card. The Library views are sorted.
-- **Windows only for the one-click installer.** On Linux and macOS you can
-  install by hand; see [Building](docs/ap30/Building.md).
+- **Installer for Windows and macOS.** On Linux you can install by hand; see
+  [Building](docs/ap30/Building.md). The Mac installer needs a one-time build
+  of the USB tool, see [Installation → macOS](docs/ap30/Installation.md#macos).
 
 ## Install (short version)
 

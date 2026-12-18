@@ -152,12 +152,12 @@ void test_browser_pagination(void)
     CHECK(ui_push_screen(&browser_screen));
     ui_render();
     CHECK(mock_display_text_find("/t") >= 0);
-    CHECK(mock_display_text_find("sub/") >= 0);
+    CHECK(mock_display_text_find("sub") >= 0);
     CHECK(mock_display_text_find("f00") >= 0);
 
     /* opening a FILE (cursor 1 = "f00") asks the player and pushes
      * Now Playing with the track loaded and playing */
-    e = ev(KEY_DOWN); ui_handle_event(&e);       /* past "sub/" onto "f00" */
+    e = ev(KEY_DOWN); ui_handle_event(&e);       /* past "sub" onto "f00" */
     CHECK_EQ_INT(st->window[1].is_dir, 0);
     e = ev(KEY_SELECT); ui_handle_event(&e);
     CHECK_EQ_INT(mock_player_open_count(), 1);

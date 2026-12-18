@@ -14,14 +14,33 @@
 #include <stddef.h>
 
 static unsigned s_owner;
-static unsigned char s_scratch[SCRATCH_BYTES] __attribute__((aligned(8)));
+static unsigned s_last;              /* the most recent owner              */
+static unsigned s_epoch;             /* bumped when the owner changes      */
+/* AP30: own section, firmware_ap30.ld places it before .bss at the address
+ * the sort code (sort.ovl) is linked to run from. */
+#ifdef BOARD_AP30
+#define SCRATCH_SECTION __attribute__((section(".bss.scratch_region")))
+#else
+#define SCRATCH_SECTION
+#endif
+static unsigned char s_scratch[SCRATCH_BYTES]
+    __attribute__((aligned(8))) SCRATCH_SECTION;
 
 void *scratch_claim(unsigned owner)
 {
     if (owner == SCRATCH_OWNER_NONE || (s_owner != SCRATCH_OWNER_NONE && s_owner != owner))
         return NULL;
+    if (owner != s_last) {
+        s_last = owner;
+        s_epoch++;
+    }
     s_owner = owner;
     return s_scratch;
+}
+
+unsigned scratch_epoch(void)
+{
+    return s_epoch;
 }
 
 void scratch_release(unsigned owner)

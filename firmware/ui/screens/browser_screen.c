@@ -3,10 +3,11 @@
  * service (names + counts only — no sizes, no dates).
  *
  * Pagination model (host-tested in tests/test_browser_pagination.c):
- *   - the listing is a flat, stable-ordered sequence of `total` entries;
+ *   - the listing is a flat, stable-ordered sequence of `total` entries,
+ *     sorted by folder_sort.c (folders first, then files, A-Z);
  *   - the visible page is [top, top + page), page = browser_page_rows();
  *   - the fetch window always starts at `top` and is exactly that page:
- *     whenever the view scrolls, fs_list_dir(path, top, window, page, ...)
+ *     whenever the view scrolls, fsort_list(path, top, window, page, ...)
  *     refetches (never during draw);
  *   - cursor movement clamps at both ends of the listing.
  *
@@ -27,12 +28,17 @@
 #include "../../services/media_query.h"
 #include "../../services/media_scan.h"     /* audio file names           */
 #include "../../services/scratch.h"        /* folder fallback list       */
+#include "../../services/folder_sort.h"    /* alphabetical listing       */
 #include "../../player/playlist.h"         /* PLAYLIST_MAX               */
 #include "../../startup/game_ap.h"
 #include "../../startup/apx.h"
 #include "../../apx/x_pl.h"         /* .gb / .gbc: Game Boy       */
 
 static browser_state_t s_state;
+/* Listing position of each window entry: the browser shows the folder sorted
+ * (folder_sort.c), the folder play list and bookmarks address entries by
+ * their position in the plain listing. */
+static uint16_t        s_win_raw[BROWSER_WINDOW];
 static char            s_root[BROWSER_PATH_MAX];
 static int             s_use_skin;
 
@@ -47,10 +53,7 @@ static const char *browser_label(int index, char *buf, int cap)
     if (widx >= s_state.win_count)
         return "";
     ent = &s_state.window[widx];
-    if (ent->is_dir)
-        snprintf(buf, (size_t)cap, "%s/", ent->name);
-    else
-        snprintf(buf, (size_t)cap, "%s", ent->name);
+    snprintf(buf, (size_t)cap, "%s", ent->name);
     return buf;
 }
 
@@ -112,9 +115,9 @@ static void browser_fetch_window(void)
     uint32_t total = 0;
     int rc;
 
-    rc = fs_list_dir(s_state.path, s_state.win_start, s_state.window,
-                     (uint32_t)browser_page(), &got, &total);
-    if (rc != 0) {
+    rc = fsort_list(s_state.path, s_state.win_start, s_state.window,
+                    s_win_raw, (uint32_t)browser_page(), &got, &total);
+    if (rc < 0) {
         log_printf("browser: list '%s' failed (%d)", s_state.path, rc);
         s_state.win_count = 0;
         s_state.total = 0;
@@ -298,7 +301,6 @@ static void browser_screen_draw(void)
         uint32_t widx = (uint32_t)abs_idx - s_state.win_start;
         int y = THEME_MENU_TOP + row * THEME_ITEM_H;
         const fs_dirent_t *ent;
-        char label[FS_NAME_MAX + 2];
         bool selected;
 
         if (abs_idx >= (int)s_state.total || widx >= s_state.win_count)
@@ -306,12 +308,7 @@ static void browser_screen_draw(void)
         ent = &s_state.window[widx];
         selected = abs_idx == s_state.cursor;
 
-        if (ent->is_dir) {
-            snprintf(label, sizeof(label), "%s/", ent->name);
-            menu_draw_item(y, label, NULL, selected);
-        } else {
-            menu_draw_item(y, ent->name, NULL, selected);
-        }
+        menu_draw_item(y, ent->name, NULL, selected);
     }
 
     /* footer: names + counts only */
@@ -354,52 +351,23 @@ int browser_folder_resolve(uint16_t idx, char *path, int cap)
     return 0;
 }
 
-/* Play the audio files of `dir` in listing order, starting with the entry at
- * listing position `target`. PLAYER_OK, or < 0 (the caller then plays the
- * file alone). */
+/* Play the audio files of `dir` in the order the browser shows them, from
+ * listing position `target` (browser_folder.c, which runs from sort.ovl on
+ * AP30: without that file the caller plays the one track). PLAYER_OK, or < 0
+ * (the caller then plays the file alone). */
 int browser_play_folder(const char *dir, uint32_t target)
 {
-    uint16_t *list;
-    fs_dirent_t *page;
-    uint32_t pos = 0, got = 0, total = 0, i;
-    int n = 0, start = -1, rc;
+    uint32_t bytes = 0;
+    uint8_t *work;
+    int rc = PLAYER_ERR;
 
-    if (strlen(dir) >= sizeof s_folder_dir)
+    if (strlen(dir) >= sizeof s_folder_dir ||
+        scratch_claim(SCRATCH_OWNER_SORT) == 0)
         return PLAYER_ERR;
-    list = (uint16_t *)scratch_claim(SCRATCH_OWNER_INDEX);
-    if (list == 0)
-        return PLAYER_ERR;
-    _Static_assert(PLAYLIST_MAX * 2u + BROWSER_FOLDER_PAGE * sizeof(fs_dirent_t)
-                   <= SCRATCH_BYTES, "folder list exceeds scratch");
-    page = (fs_dirent_t *)(void *)(list + PLAYLIST_MAX);
-    do {
-        if (fs_list_dir(dir, pos, page, BROWSER_FOLDER_PAGE, &got, &total) != 0)
-            break;
-        for (i = 0; i < got; i++) {
-            uint32_t p = pos + i;
-
-            if (page[i].is_dir || !media_scan_is_audio(page[i].name) ||
-                n >= PLAYLIST_MAX || p >= BROWSER_FOLDER_TAG)
-                continue;
-            if (p == target)
-                start = n;
-            list[n++] = (uint16_t)(BROWSER_FOLDER_TAG | p);
-        }
-        pos += got;
-    } while (got > 0 && pos < total);
-
-    if (start < 0) {
-        scratch_release(SCRATCH_OWNER_INDEX);
-        return PLAYER_ERR;
-    }
-    strcpy(s_folder_dir, dir);
-#ifdef BOARD_AP30
-    g_pl_queue = 0;                     /* the tagged list is a folder again */
-#endif
-    log_printf("browser: folder not indexed, playing %d files from it", n);
-    player_set_queue_source(PLAYER_QUEUE_FOLDER, "", -1);
-    rc = player_play_list(list, n, start);
-    scratch_release(SCRATCH_OWNER_INDEX);   /* the player copied the list */
+    work = (uint8_t *)fsort_work(&bytes);
+    if (work != 0)
+        rc = browser_folder_queue(dir, target, work, bytes, s_folder_dir);
+    scratch_release(SCRATCH_OWNER_SORT);    /* the player copied the list */
     return rc;
 }
 
@@ -532,7 +500,7 @@ static void browser_screen_handle_event(const input_event_t *ev)
                     /* Not indexed yet: queue the folder from its listing. */
                     mq_done();          /* frees the scratch region */
                     rc = browser_play_folder(s_state.path,
-                                             (uint32_t)s_state.cursor);
+                                             (uint32_t)s_win_raw[widx]);
                     if (rc != PLAYER_OK) {
                         rc = player_open(full);  /* last resort: single track */
                         if (rc == PLAYER_OK)

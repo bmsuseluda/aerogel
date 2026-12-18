@@ -18,6 +18,7 @@ UI_SRCS := ui.c \
            screens/boot_screen.c \
            screens/menu_screen.c \
            screens/browser_screen.c \
+           screens/browser_folder.c \
            screens/player_screen.c \
            screens/settings_screen.c \
            screens/eq_screen.c \

@@ -1484,15 +1484,53 @@ static const ui_screen_t usb_choice_screen = {
     usb_choice_handle_event,
 };
 
+/* Root of the Files browser: the only mounted volume ("/SD") when there is
+ * just one, so the user does not have to pick it first; "/" (the volume
+ * list) when there are several or none. AP30 has the SD card and nothing
+ * else (the player needs it), so it starts there without asking. */
+#ifdef BOARD_AP30
+static const char *files_root(void)
+{
+    return "/SD";
+}
+#else
+static const char *files_root(void)
+{
+    static char root[16];               /* "/" + a volume name (<= 11) */
+    fs_dirent_t e;
+    uint32_t n = 0, total = 0;
+
+    if (fs_list_dir("/", 0, &e, 1, &n, &total) == 0 &&
+        total == 1 && n == 1 && e.is_dir && strlen(e.name) < sizeof root - 1) {
+        snprintf(root, sizeof root, "/%s", e.name);
+        return root;
+    }
+    return "/";
+}
+#endif
+
+/* 1 when `path` is `root` or lies below it. */
+static int path_under(const char *path, const char *root)
+{
+    size_t n = strlen(root);
+
+    if (n == 1)                            /* "/" holds everything */
+        return path[0] == '/';
+    return strncmp(path, root, n) == 0 && (path[n] == '\0' || path[n] == '/');
+}
+
 static void open_files(void)
 {
+    const char *root = files_root();
+    const char *path = browser_screen_state()->path;
+
     /* Keep the folder restored by the resume boot (and the navigation memory);
      * only establish the BACK clamp. The first open starts at the root. */
-    if (browser_screen_state()->path[0] == '\0' ||
-        strncmp(browser_screen_state()->path, GAME_DIR, sizeof GAME_DIR - 1) == 0)
-        browser_screen_set_root("/");      /* not left inside Games */
+    if (path[0] == '\0' || !path_under(path, root) ||
+        strncmp(path, GAME_DIR, sizeof GAME_DIR - 1) == 0)
+        browser_screen_set_root(root);     /* not left inside Games */
     else
-        browser_screen_set_root_keep_path("/");
+        browser_screen_set_root_keep_path(root);
     ui_push_screen(&browser_screen);
 }
 static void open_player(void)   { ui_push_screen(&player_screen); }

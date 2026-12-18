@@ -34,6 +34,7 @@ SD card
 │   ├── FONT12.BIN        optional CJK font (from the release zip)
 │   ├── FONT12-OFL.txt    its license
 │   ├── aerogel.apx       Library, playlists, quick settings, games (from the release zip)
+│   ├── sort.ovl          A-Z order in Files, loaded when needed (from the release zip)
 │   ├── codecs/           ALAC, AAC, Vorbis, Opus, MP3 decoders, Game Boy, PNG covers (from the release zip)
 │   │   ├── alac.bin  aac.bin  vorbis.bin  opus.bin  mp3.bin  gb.bin  png.bin
 │   │   └── LICENSES.txt
@@ -41,6 +42,7 @@ SD card
 │   ├── state             resume position     (written by the player)
 │   ├── INDEX.A, INDEX.B  library index       (written by the player)
 │   ├── ARTCACHE          PNG cover cache     (written by the player)
+│   ├── SORT.IDX          Files order per folder (written by the player)
 │   └── LOG               diagnostic log      (written by the player)
 ├── Playlists/            M3U / M3U8 playlists
 ├── Games/                Game Boy ROMs (.gb)
@@ -117,6 +119,8 @@ About 500×500 pixels is plenty, since the screen is 296×240.
 |---|---|
 | `FONT12.BIN` | The built-in 8×8 Latin font is used. CJK characters show as boxes |
 | `aerogel.apx` (or one from another release) | Library, playlists, Quick settings and games show "Needs the SD card files". Files, Now Playing and Settings work. Run the installer's **Set up the SD card** |
+| `sort.ovl` (or one from another release) | Files lists folders in card order, and a folder that is not in the library index yet plays only the chosen track. Run the installer's **Set up the SD card** |
+| `SORT.IDX` | Created again; each folder is sorted once more the next time it is opened |
 | `codecs/*.bin` | ALAC, AAC, Vorbis and Opus tracks show an error; MP3 falls back to the slower built-in decoder and may stutter. Other formats play normally. A damaged file is detected (CRC check) and not run |
 | `rechord.cfg` | Defaults are used, and the file is created again on the next save |
 | `INDEX.A/B` | The library is empty until it is updated (after USB storage, or **Settings → System → Update index**). A damaged index is detected (CRC check) and ignored |

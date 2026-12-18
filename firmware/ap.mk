@@ -105,6 +105,7 @@ AP_UI_SRCS := \
   firmware/ui/screens/menu_screen.c \
   firmware/ui/screens/alpha_screen.c \
   firmware/ui/screens/browser_screen.c \
+  firmware/ui/screens/browser_folder.c \
   firmware/ui/screens/player_screen.c \
   firmware/ui/screens/settings_screen.c \
   firmware/ui/screens/library_screen.c \
@@ -175,6 +176,9 @@ AP_SERVICE_SRCS := \
   firmware/services/media_db.c \
   firmware/services/media_scan.c \
   firmware/services/media_query.c \
+  firmware/services/folder_sort.c \
+  firmware/services/folder_sort_res.c \
+  $(if $(filter ap30,$(BOARD)),firmware/services/folder_sort_hdr.c) \
   $(if $(filter ap30,$(BOARD)),,firmware/services/art_pack.c) \
   firmware/services/art_embed.c \
   $(if $(filter ap30,$(BOARD)),firmware/services/art_png.c) \

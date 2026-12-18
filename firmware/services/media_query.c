@@ -111,6 +111,11 @@ static int ci_cmp(const char *a, const char *b)
     return (*a != '\0') ? 1 : -1;
 }
 
+int mq_text_cmp(const char *a, const char *b)
+{
+    return ci_cmp(a, b);
+}
+
 static int mq_item_cmp(const mq_key_t *a, uint16_t ia,
                        const mq_key_t *b, uint16_t ib)
 {

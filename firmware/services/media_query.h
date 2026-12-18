@@ -34,6 +34,11 @@ enum {
 #define MQ_MOST_PLAYED (MQ_COUNT + 2)
 #define MQ_LIBRARY_ITEMS (MQ_COUNT + 3)
 
+/* The list compare: ASCII case-insensitive, digit runs by value ("2" before
+ * "10"). The folder play queue and the Files browser (folder_sort.c) sort with
+ * it, so both show the same order. */
+int         mq_text_cmp(const char *a, const char *b);
+
 /* Menu label for a category ("All Songs", "Album", ...). */
 const char *mq_category_name(int cat);
 

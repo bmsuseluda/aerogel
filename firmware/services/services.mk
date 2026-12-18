@@ -16,7 +16,9 @@ SERVICES_COMMON_SRCS := \
   $(SERVICES_DIR)/scratch.c \
   $(SERVICES_DIR)/media_db.c \
   $(SERVICES_DIR)/media_scan.c \
-  $(SERVICES_DIR)/media_query.c
+  $(SERVICES_DIR)/media_query.c \
+  $(SERVICES_DIR)/folder_sort.c \
+  $(SERVICES_DIR)/folder_sort_res.c
 
 # Sources compiled for the ARM target image.
 SERVICES_TARGET_SRCS := \

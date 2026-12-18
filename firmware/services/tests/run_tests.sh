@@ -22,6 +22,8 @@ $CC $CFLAGS -I.. -o .work/test_store   test_store.c   ../store.c
 $CC $CFLAGS -I.. -o .work/test_scratch test_scratch.c ../scratch.c
 $CC $CFLAGS -I.. -o .work/test_media_db test_media_db.c ../media_db.c ../scratch.c ../fs_host.c
 $CC $CFLAGS -I.. -o .work/test_media_query test_media_query.c ../media_db.c ../media_query.c ../library_extras.c ../scratch.c ../fs_host.c ../file_io.c
+$CC $CFLAGS -I.. -o .work/test_folder_sort test_folder_sort.c ../folder_sort.c ../folder_sort_res.c ../media_query.c \
+    ../media_db.c ../library_extras.c ../scratch.c ../fs_host.c ../file_io.c
 $CC $CFLAGS -I.. -I../.. -o .work/test_media_scan test_media_scan.c ../media_scan.c ../media_db.c ../scratch.c ../fs_host.c ../log.c ../../player/tags.c ../../player/codec_io.c ../../player/codec_io_stdio.c
 $CC $CFLAGS -I.. -I../.. -o .work/test_eq_profile test_eq_profile.c ../eq_profile.c ../fs_host.c ../file_io.c
 $CC $CFLAGS -I.. -o .work/test_bt_proto test_bt_proto.c ../bt_proto.c
@@ -63,6 +65,7 @@ fi
 .work/test_scratch
 .work/test_media_db
 .work/test_media_query
+.work/test_folder_sort
 .work/test_media_scan
 .work/test_eq_profile
 .work/test_bt_proto

@@ -21,6 +21,7 @@ UI_SRCS := $(UI_DIR)/ui.c \
            $(UI_DIR)/screens/boot_screen.c \
            $(UI_DIR)/screens/menu_screen.c \
            $(UI_DIR)/screens/browser_screen.c \
+           $(UI_DIR)/screens/browser_folder.c \
            $(UI_DIR)/screens/player_screen.c \
            $(UI_DIR)/screens/settings_screen.c \
            $(UI_DIR)/screens/library_screen.c \

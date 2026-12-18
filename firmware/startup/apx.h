@@ -33,6 +33,13 @@ static inline int apx_ok(void) { return g_apx_ok; }
 
 int apx_load(void);                     /* 0 = loaded (or already) */
 
+/* Read the image file `path` (want bytes, an apx_hdr_t first) to `base` and
+ * check it: magic, load_end == base + want, and the CRC of the bytes after the
+ * header against `crc` (patched into the firmware by build.sh). 0 = loaded,
+ * -1 missing, -2 wrong file. Used for aerogel.apx and sort.ovl. */
+int apx_image_load(const char *path, uint8_t *base, uint32_t want,
+                   uint32_t magic, uint32_t crc);
+
 /* Shown when a feature needs the file: a short message and a key. */
 void apx_missing(void);
 

@@ -29,6 +29,18 @@ QUICK START (Windows 10/11)
    Game Boy games to Games\. Eject: the library updates by itself.
 
 
+QUICK START (macOS)
+-------------------
+1. Get the stock firmware file as in step 1 above.
+2. One time: build the USB tool. With Homebrew (https://brew.sh) installed,
+   open Terminal in this folder and run
+      bash build-rkdeveloptool-mac.sh
+3. Double-click Install-Aerogel.command (first time: right-click > Open)
+   and choose 1. Install or update Aerogel. No driver is needed; keep
+   holding RIGHT until the installer says "Player found".
+4. The SD card step works as on Windows (the card shows up in Finder).
+
+
 SD CARD
 -------
 microSD formatted FAT32 or exFAT (NTFS is not supported), one partition,
@@ -57,7 +69,11 @@ Playlists: M3U / M3U8. Game Boy games: .gb.
 
 FILES
 -----
-Install-Aerogel.cmd / .ps1   the installer
+Install-Aerogel.cmd / .ps1   the installer (Windows)
+Install-Aerogel.command,
+install-aerogel.py           the installer (macOS)
+build-rkdeveloptool-mac.sh,
+patch-rkdeveloptool-echo-mini.sh  builds the USB tool on a Mac (one time)
 aerogel_ap30.bin             Aerogel (GPL-3.0; source at the project page)
 rkdeveloptool\               USB recovery tool (GPL-2.0), see its README.txt
 sd\.rechord\                 files for the SD card (font: SIL OFL 1.1)

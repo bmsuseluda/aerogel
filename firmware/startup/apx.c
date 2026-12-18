@@ -19,30 +19,42 @@ __attribute__((used)) const volatile uint32_t apx_expect_crc = 0u;
 
 unsigned char g_apx_ok;
 
+int apx_image_load(const char *path, uint8_t *base, uint32_t want,
+                   uint32_t magic, uint32_t crc)
+{
+    const apx_hdr_t *h = (const apx_hdr_t *)base;
+    fs_file_t *f = fs_open_read(path);
+    long got;
+
+    if (f == 0) {
+        log_printf("apx: missing %s", path);
+        return -1;
+    }
+    got = fs_read(f, base, (long)want);
+    fs_close(f);
+    if (got != (long)want || h->magic != magic ||
+        h->load_end != (uint32_t)base + want || h->crc != crc ||
+        ovl_crc32(base + sizeof *h, want - (uint32_t)sizeof *h) != crc) {
+        log_printf("apx: wrong %s (%ld of %lu bytes)", path, got,
+                   (unsigned long)want);
+        return -2;
+    }
+    return 0;
+}
+
 int apx_load(void)
 {
-    const apx_hdr_t *h = (const apx_hdr_t *)APX_BASE;
     uint32_t want = (uint32_t)(_apx_load_end - _apx_start);
-    fs_file_t *f;
-    long got;
+    int r;
 
     if (g_apx_ok)
         return 0;
-    f = fs_open_read(APX_PATH);
-    if (f == 0) {
-        log_printf("apx: missing");
-        return -1;
-    }
-    got = fs_read(f, (void *)APX_BASE, (long)want);
-    fs_close(f);
-    if (got != (long)want || h->magic != APX_MAGIC ||
-        h->load_end != (uint32_t)_apx_load_end ||
-        h->bss_end != (uint32_t)_apx_bss_end || h->crc != apx_expect_crc ||
-        ovl_crc32((const uint8_t *)APX_BASE + sizeof *h,
-                  want - (uint32_t)sizeof *h) != apx_expect_crc) {
-        log_printf("apx: wrong file (%ld of %lu bytes)", got, (unsigned long)want);
+    r = apx_image_load(APX_PATH, (uint8_t *)APX_BASE, want, APX_MAGIC,
+                       apx_expect_crc);
+    if (r != 0)
+        return r;
+    if (((const apx_hdr_t *)APX_BASE)->bss_end != (uint32_t)_apx_bss_end)
         return -2;
-    }
     memset(_apx_load_end, 0, (size_t)(_apx_bss_end - _apx_load_end));
     g_apx_ok = 1;
     log_printf("apx: loaded %lu bytes", (unsigned long)want);

@@ -21,6 +21,7 @@
 #define SCRATCH_OWNER_INDEX  2u   /* media index build (BRNOMT-74)       */
 #define SCRATCH_OWNER_FWUPD  3u   /* firmware update / retire            */
 #define SCRATCH_OWNER_LOG    4u   /* log flush assembly (AP30)           */
+#define SCRATCH_OWNER_SORT   5u   /* Files browser sort (folder_sort.c)  */
 
 /* Size of the region: the largest single user's need (the USB chunk). */
 #define SCRATCH_BYTES 32768u
@@ -31,6 +32,11 @@ void *scratch_claim(unsigned owner);
 
 /* Release the region: only the current owner can, anything else is ignored. */
 void scratch_release(unsigned owner);
+
+/* Changes whenever the region goes to a different owner than the last one:
+ * an owner that left something in the region (the sort code) knows it is
+ * still there while the value stays the same. */
+unsigned scratch_epoch(void);
 
 /* Current owner, SCRATCH_OWNER_NONE when free. */
 unsigned scratch_owner(void);

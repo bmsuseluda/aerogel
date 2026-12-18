@@ -1,0 +1,178 @@
+/*
+ * test_folder_sort.c — host test for the Files browser order (folder_sort.h).
+ *
+ * The host backend lists in readdir order, which is not alphabetical, so the
+ * plain listing is a fair stand-in for a card a PC filled in random order.
+ * Checks: folders first, case-insensitive natural order, paging, the order
+ * stored in SORT.IDX and reused, a changed folder sorted again, the volume
+ * list and a busy scratch region served in listing order.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "fs.h"
+#include "fs_host.h"
+#include "folder_sort.h"
+#include "scratch.h"
+
+static int s_checks;
+static int s_failures;
+
+#define CHECK(cond) do {                                                   \
+    s_checks++;                                                            \
+    if (!(cond)) {                                                         \
+        printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);             \
+        s_failures++;                                                      \
+    }                                                                      \
+} while (0)
+
+static void put(const char *path)
+{
+    fs_file_t *f = fs_open_write(path);
+
+    if (f != 0) {
+        (void)fs_write(f, "x", 1);
+        fs_close(f);
+    } else {
+        printf("FAIL setup: cannot create %s\n", path);
+    }
+}
+
+static const char *const k_sorted[] = {
+    "alpha", "Beta", "zeta",                      /* folders first */
+    "1 one.flac", "2 two.flac", "10 ten.flac",
+    "apple.mp3", "Banana.mp3", "cherry.mp3",
+};
+#define N_SORTED (sizeof k_sorted / sizeof k_sorted[0])
+
+static fs_dirent_t s_page[12];
+static uint16_t    s_raw[12];
+
+/* The whole folder through fsort_list, `page` entries at a time. */
+static int read_all(const char *dir, uint32_t page, char names[][32],
+                    uint32_t *total, int *sorted)
+{
+    uint32_t pos = 0, got, k;
+
+    *sorted = 1;
+    do {
+        int r = fsort_list(dir, pos, s_page, s_raw, page, &got, total);
+
+        if (r < 0)
+            return r;
+        if (r == 0)
+            *sorted = 0;
+        for (k = 0; k < got; k++)
+            snprintf(names[pos + k], 32, "%s", s_page[k].name);
+        pos += got;
+    } while (got > 0 && pos < *total);
+    return (int)pos;
+}
+
+static void check_sorted(const char *dir, uint32_t page)
+{
+    char names[16][32];
+    uint32_t total = 0, i;
+    int sorted = 0;
+    int n = read_all(dir, page, names, &total, &sorted);
+
+    CHECK(sorted == 1);
+    CHECK(n == (int)N_SORTED);
+    CHECK(total == N_SORTED);
+    for (i = 0; i < N_SORTED && i < (uint32_t)n; i++) {
+        if (strcmp(names[i], k_sorted[i]) != 0)
+            printf("  at %u: got '%s', want '%s'\n", (unsigned)i, names[i],
+                   k_sorted[i]);
+        CHECK(strcmp(names[i], k_sorted[i]) == 0);
+    }
+}
+
+int main(void)
+{
+    static uint8_t work[SCRATCH_BYTES];
+    unsigned long size = 0;
+    uint32_t n = 0, got = 0, total = 0, i;
+    fs_dirent_t one;
+
+    (void)mkdir(".work", 0777);
+    (void)mkdir(".work/Internal", 0777);
+    (void)mkdir(".work/Internal/.rechord", 0777);
+    (void)mkdir(".work/SD", 0777);
+    (void)mkdir(".work/SD/Mix", 0777);
+    fs_host_set_root(".work");
+
+    /* Created in an order that is neither sorted nor reversed. */
+    put("/SD/Mix/cherry.mp3");
+    (void)mkdir(".work/SD/Mix/zeta", 0777);
+    put("/SD/Mix/10 ten.flac");
+    put("/SD/Mix/apple.mp3");
+    (void)mkdir(".work/SD/Mix/alpha", 0777);
+    put("/SD/Mix/2 two.flac");
+    put("/SD/Mix/Banana.mp3");
+    (void)mkdir(".work/SD/Mix/Beta", 0777);
+    put("/SD/Mix/1 one.flac");
+
+    /* First open sorts and stores; pages of 4 cover the page boundaries. */
+    check_sorted("/SD/Mix", 4);
+    CHECK(fs_size_file(FSORT_PATH, &size) == FS_OK);
+    CHECK(size == (unsigned long)FSORT_SLOTS * (512u + FSORT_MAX * 2u));
+    CHECK(scratch_owner() == SCRATCH_OWNER_NONE);
+
+    /* raw[] names the entry's position in the plain listing. */
+    CHECK(fsort_list("/SD/Mix", 3, s_page, s_raw, 1, &got, &total) == 1);
+    CHECK(got == 1);
+    CHECK(fs_list_dir("/SD/Mix", s_raw[0], &one, 1, &got, 0) == 0);
+    CHECK(strcmp(one.name, "1 one.flac") == 0);
+
+    /* Stored order reused: same result, page size 1 and 12. */
+    check_sorted("/SD/Mix", 1);
+    check_sorted("/SD/Mix", 12);
+
+    /* fsort_order with the caller's memory gives the same order. */
+    CHECK(fsort_order("/SD/Mix", work, sizeof work, &n) == 0);
+    CHECK(n == N_SORTED);
+    for (i = 0; i < n; i++) {
+        CHECK(fs_list_dir("/SD/Mix", ((uint16_t *)(void *)work)[i], &one, 1,
+                          &got, 0) == 0);
+        CHECK(strcmp(one.name, k_sorted[i]) == 0);
+    }
+
+    /* A stored order for a folder that changed is not trusted: a new file
+     * lands in its place, a removed one disappears. */
+    put("/SD/Mix/Apricot.mp3");
+    {
+        char names[16][32];
+        int sorted = 0;
+        int r = read_all("/SD/Mix", 5, names, &total, &sorted);
+
+        CHECK(r == (int)N_SORTED + 1);
+        CHECK(sorted == 1);
+        CHECK(strcmp(names[6], "apple.mp3") == 0);
+        CHECK(strcmp(names[7], "Apricot.mp3") == 0);
+        CHECK(strcmp(names[8], "Banana.mp3") == 0);
+    }
+    (void)remove(".work/SD/Mix/Apricot.mp3");
+    check_sorted("/SD/Mix", 4);
+
+    /* The volume list is not a folder on the card: listing order. */
+    CHECK(fsort_list("/", 0, s_page, s_raw, 12, &got, &total) == 0);
+    CHECK(s_raw[0] == 0);
+
+    /* Scratch busy (an index build): listing order, nothing claimed. */
+    CHECK(scratch_claim(SCRATCH_OWNER_INDEX) != 0);
+    CHECK(fsort_list("/SD/Mix", 0, s_page, s_raw, 12, &got, &total) == 0);
+    CHECK(got == N_SORTED && total == N_SORTED);
+    CHECK(s_raw[5] == 5);
+    scratch_release(SCRATCH_OWNER_INDEX);
+
+    /* Empty folder and a missing one. */
+    (void)mkdir(".work/SD/Empty", 0777);
+    CHECK(fsort_list("/SD/Empty", 0, s_page, s_raw, 12, &got, &total) == 1);
+    CHECK(got == 0 && total == 0);
+    CHECK(fsort_list("/SD/Nope", 0, s_page, s_raw, 12, &got, &total) < 0);
+    CHECK(scratch_owner() == SCRATCH_OWNER_NONE);
+
+    printf("test_folder_sort: %d checks, %d failures\n", s_checks, s_failures);
+    return s_failures ? 1 : 0;
+}

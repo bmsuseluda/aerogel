@@ -130,8 +130,14 @@ const browser_state_t *browser_screen_state(void);
  * player's resolver (ap_ui.c media_resolve) sends them here. Index record
  * numbers stay below the tag. */
 #define BROWSER_FOLDER_TAG 0x8000u
+/* browser_folder.c (sort.ovl on AP30): the folder play list built in `work`
+ * (the scratch region held by browser_play_folder); `folder_dir` receives
+ * `dir` for browser_folder_resolve. PLAYER_OK or < 0. */
+int browser_folder_queue(const char *dir, uint32_t target, uint8_t *work,
+                         uint32_t bytes, char *folder_dir);
 int browser_folder_resolve(uint16_t idx, char *path, int cap);
-/* Play the audio files of `dir` in listing order from listing position
+/* Play the audio files of `dir` in the order the browser shows (sorted, see
+ * services/folder_sort.h) from listing position
  * `target` (bookmarks use it too). PLAYER_OK or < 0. */
 int browser_play_folder(const char *dir, uint32_t target);
 

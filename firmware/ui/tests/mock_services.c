@@ -804,3 +804,41 @@ int ipc_b_ring_window(const volatile int32_t **ring, uint32_t *rd,
     (void)ring; (void)rd; (void)mask; (void)frames;
     return 0;
 }
+
+/* ---- folder_sort seam ----------------------------------------------------
+ * The browser tests drive paging against the fake tree above and check the
+ * exact fs_list_dir calls, so the sort is a pass-through here (listing
+ * order); services/tests/test_folder_sort.c tests the real order. */
+#include "../../services/folder_sort.h"
+
+int fsort_list(const char *dir, uint32_t start, fs_dirent_t *out,
+               uint16_t *raw, uint32_t max, uint32_t *out_count,
+               uint32_t *out_total)
+{
+    uint32_t got = 0, k;
+    int r = fs_list_dir(dir, start, out, max, &got, out_total);
+
+    if (out_count)
+        *out_count = r == 0 ? got : 0u;
+    if (r == 0 && raw)
+        for (k = 0; k < got; k++)
+            raw[k] = (uint16_t)(start + k);
+    return r;
+}
+
+/* No sort code: folder playback of an unindexed folder falls back to the
+ * single track, as on a card without sort.ovl. */
+void *fsort_work(uint32_t *bytes)
+{
+    (void)bytes;
+    return 0;
+}
+
+int fsort_order(const char *dir, void *work, uint32_t bytes, uint32_t *n)
+{
+    (void)dir;
+    (void)work;
+    (void)bytes;
+    (void)n;
+    return FS_ERR_UNSUPPORTED;
+}

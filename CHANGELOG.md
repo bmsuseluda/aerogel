@@ -9,7 +9,7 @@ rebuild is needed.
 
 ### New
 
-- **Files is sorted.** Folders come first, then files, A–Z. Upper and lower
+- **Files is sorted** (contributed by bmsuseluda in #13). Folders come first, then files, A–Z. Upper and lower
   case sort together, and numbers sort by value ("2 Track" before
   "10 Track"), the same order the Library's folder queues use. The order is
   kept on the card (`/.rechord/SORT.IDX`, created on first use), so a folder
@@ -22,7 +22,7 @@ rebuild is needed.
   order**, so Next and Previous match the list on screen.
 - **Files opens on the SD card** instead of a list with the SD card as its
   only entry. Back at the top of the card leaves Files.
-- **Installer for macOS** (`Install-Aerogel.command` / `install-aerogel.py`):
+- **Installer for macOS**, also by bmsuseluda (`Install-Aerogel.command` / `install-aerogel.py`):
   the same steps, checks and backups as the Windows installer, no driver
   needed. The USB tool is built once on the Mac with
   `build-rkdeveloptool-mac.sh` (needs Homebrew). See
@@ -52,6 +52,9 @@ rebuild is needed.
 
 ### Limitations
 
+- **The macOS installer is new and has not been tested on a Mac by the
+  maintainer.** It builds exactly the same image as the Windows installer for
+  both stock versions. Please report how it goes.
 - **A folder with more than 2048 entries is not sorted**; it shows the order
   it is stored in on the card, as before.
 - **Very large folders compare names on their first characters only**

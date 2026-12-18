@@ -22,6 +22,15 @@
 #define TEST_STREAM_ON "\x43\x59\x30\x1E"
 #endif
 
+/* The module's headphone play report: the AP30's module swaps CC and CP. */
+#ifdef BOARD_AP30
+#define TEST_PLAY_REPORT  "CP"
+#define TEST_PAUSE_REPORT "CC"
+#else
+#define TEST_PLAY_REPORT  "CC"
+#define TEST_PAUSE_REPORT "CP"
+#endif
+
 static int s_failures;
 
 #define TEST(name) printf("== %s ==\n", name)
@@ -198,21 +207,47 @@ static void test_persisted_auto_connect(void)
     CHECK(sent_has(TEST_STREAM_ON, 4), "stream on when playing");
     CHECK_EQI(s_routed, 1, "audio routed to the module");
 
+    /* The stream frame is sent twice more, 0.3 s and 0.9 s later. */
+    reset_io();
+    bt_link_service(7200);
+    CHECK(!sent_has(TEST_STREAM_ON, 4), "no repeat before 0.3 s");
+    bt_link_service(7300);
+    CHECK(sent_has(TEST_STREAM_ON, 4), "stream on repeated at 0.3 s");
+    reset_io();
+    bt_link_service(7600);
+    CHECK(!sent_has(TEST_STREAM_ON, 4), "no repeat before 0.9 s");
+    bt_link_service(7900);
+    CHECK(sent_has(TEST_STREAM_ON, 4), "stream on repeated at 0.9 s");
+    reset_io();
+    bt_link_service(8000);
+    bt_link_service(9500);
+    CHECK(!sent_has(TEST_STREAM_ON, 4), "repeated twice only");
+
     s_player_state = PLAYER_PAUSED;
     reset_io();
-    bt_link_service(7100);
+    bt_link_service(9600);
     CHECK(sent_has("\x43\x59\x30\x00", 4), "stream off when paused");
 
-    /* Remote buttons after the guard window (connect at 6020). */
+    /* Remote buttons after the guard window (stream off at 9600). */
     reset_io();
     s_player_state = PLAYER_PAUSED;
-    feed("CB", 12000);
+    feed("CB", 12700);
     CHECK_EQI(s_nexts, 1, "headphone next skips");
     CHECK_EQI(s_pauses, 0, "next did not pause");
 
     reset_io();
-    feed("CC", 16000);
+    feed(TEST_PLAY_REPORT, 16000);
     CHECK_EQI(s_plays, 1, "headphone play resumes");
+
+    /* Play and pause toggle: a device that reports "play" while the music
+     * plays (Soundcore Mini, first press) pauses it, and its next report,
+     * "pause", resumes it. */
+    feed(TEST_PLAY_REPORT, 20000);
+    CHECK_EQI(s_pauses, 1, "play report while playing pauses");
+    CHECK_EQI(s_player_state, PLAYER_PAUSED, "player paused");
+    feed(TEST_PAUSE_REPORT, 24000);
+    CHECK_EQI(s_plays, 2, "pause report while paused resumes");
+    CHECK_EQI(s_player_state, PLAYER_PLAYING, "player playing");
 
     /* Forget the connected device. */
     bt_link_forget(0, 17000);

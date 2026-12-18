@@ -143,9 +143,10 @@ big ones are noted for when memory is freed.
 - **No battery-backed clock.** The time survives the screen turning off and
   "off" with a cable in, but after a real power-off it carries on from when
   the player was switched off. Set it again or sync it from a PC.
-- **Installer for Windows and macOS.** On Linux you can install by hand; see
-  [Building](docs/ap30/Building.md). The Mac installer needs a one-time build
-  of the USB tool, see [Installation → macOS](docs/ap30/Installation.md#macos).
+- **The Mac and Linux installers need a one-time build of the USB tool**,
+  see [Installation → macOS](docs/ap30/Installation.md#macos) and
+  [Installation → Linux](docs/ap30/Installation.md#linux). On Linux,
+  `Install-Aerogel.sh` does it by itself.
 
 ## Install (short version)
 

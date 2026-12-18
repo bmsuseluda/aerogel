@@ -118,9 +118,11 @@ autoreconf -i && ./configure && make
 # libgcc_s_seh-1.dll, libwinpthread-1.dll from /ucrt64/bin
 ```
 
-Linux and macOS builds work the same way (`libusb-1.0-0-dev` / `brew install libusb`).
+Linux and macOS builds work the same way (`libusb-1.0-0-dev` / `brew install libusb`);
+`ap30/installer/build-rkdeveloptool-linux.sh` and `build-rkdeveloptool-mac.sh`
+do all of it.
 
-## Manual install (Linux / macOS / advanced)
+## Manual install (advanced)
 
 > [!CAUTION]
 > These are raw writes to the player's flash. Make the backup first and

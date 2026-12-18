@@ -371,7 +371,13 @@ static void handle_frame(bt_proto_t *bt, const uint8_t *b, uint32_t size,
         break;
     case 'P':
     case 'C':
+#ifdef BOARD_AP30
+        /* The AP30's module has the letters the other way round: CP when
+         * the headphones ask to play, CC when they pause */
+        handle_play_report(bt, b[1] == 'P', now);
+#else
         handle_play_report(bt, b[1] == 'C', now);
+#endif
         break;
     case 'A':
         bt->remote_prevs++;
@@ -386,6 +392,24 @@ static void handle_frame(bt_proto_t *bt, const uint8_t *b, uint32_t size,
 
 /* Consume as many complete frames as possible. `silent` lets a short frame
  * (CV1) be accepted once the line has been quiet for 2 ms. */
+/* The start of another reply inside a status reply's address or name, or 0.
+ * The module can break a status reply off and send it again: seen on the
+ * AP30 as "CQO20", then "CCOKCYOKCYOK", then the whole "CQO20..." reply.
+ * Read as one frame, the replies in between became a device name and the
+ * button press in them was lost. */
+static uint32_t embedded_reply(const uint8_t *b, uint32_t size)
+{
+    uint32_t j;
+
+    for (j = BT_CONNECTED_HEADER; j + 3 < size; j++) {
+        if (b[j] == 'C' &&
+            (b[j + 1] == 'Q' || word_is(b + j + 2, 'O', 'K') ||
+             word_is(b + j + 1, 'K', 'K')))
+            return j;
+    }
+    return 0;
+}
+
 static void parse(bt_proto_t *bt, int silent, unsigned long now)
 {
     uint32_t start = 0;
@@ -409,6 +433,14 @@ static void parse(bt_proto_t *bt, int silent, unsigned long now)
                 if (!silent)
                     break;
                 consumed = available;
+            }
+            if (b[1] == 'Q') {
+                uint32_t cut = embedded_reply(b, consumed);
+
+                if (cut != 0) {        /* drop the broken-off reply */
+                    start += cut;
+                    continue;
+                }
             }
             if (consumed > 1)
                 handle_frame(bt, b, consumed, now);
@@ -552,6 +584,9 @@ int bt_proto_set_stream(bt_proto_t *bt, int on, unsigned long now,
     bt->streaming = on ? 1 : 0;
     bt->stream_ms = now;
     bt->stream_pending = 0;
+#ifndef BOARD_AP30
+    /* The AP30's module takes no play/pause notices: with them a resume
+     * stays silent (device test); CY0 alone starts and stops the stream. */
     if (on && bt->play_state == BT_PLAY_PAUSED) {
         notice = BT_PLAY_NOTICE;
         bt->play_state = BT_PLAY_PLAYING;
@@ -559,6 +594,7 @@ int bt_proto_set_stream(bt_proto_t *bt, int on, unsigned long now,
         notice = BT_PAUSE_NOTICE;
         bt->play_state = BT_PLAY_PAUSED;
     }
+#endif
     if (notice == 0)
         return stream_frame(bt, on, out);
     /* The module wants the notice first; the stream frame follows after

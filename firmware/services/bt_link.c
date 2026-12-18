@@ -36,6 +36,7 @@ extern int player_prev(void) __attribute__((weak));
 #define BT_SCAN_GAP_MS      800UL     /* after cancelling an attempt        */
 #define BT_SAVE_MAX         8         /* devices persisted in /.rechord/BT  */
 #define BT_LINK_WAIT_MS     10000UL   /* after CLOK: let the link come up   */
+#define BT_STREAM_REPEAT_MS 300UL     /* CY0 sent again 0.3 s and 0.9 s on  */
 
 #if defined(BOARD_AP30)
 /* Not static: services/bt_gate.c hands out its address without calling into
@@ -70,6 +71,13 @@ static uint8_t s_idle_playing;    /* player state when idle-off happened */
 static uint8_t s_scan_pending;    /* search queued behind a cancel      */
 static unsigned long s_scan_at;
 static unsigned long s_auto_hold_until;
+/* The last stream frame (CY0), sent twice more: right after a link or a
+ * headphone play the module can drop one (AP30 device test: the first
+ * stream-on after a link got no CYOK and the link stayed silent). */
+static uint8_t s_stream_frame[5];
+static uint8_t s_stream_repeats;
+static unsigned long s_stream_sent;
+static unsigned long s_now;
 
 /* "Unnamed 11:22:33" for a device that has not reported a name. */
 static const char *dev_label(const bt_device_t *d)
@@ -87,8 +95,28 @@ static const char *dev_label(const bt_device_t *d)
 
 static void send_frame(const bt_frame_t *f)
 {
-    if (f != 0 && f->len > 0)
+    if (f != 0 && f->len > 0) {
         (void)bt_hw_write(f->bytes, f->len);
+        if (f->bytes[1] == 'Y') {
+            memcpy(s_stream_frame, f->bytes, sizeof s_stream_frame);
+            s_stream_repeats = 0;
+            s_stream_sent = s_now;
+        }
+    }
+}
+
+/* Repeat the last stream frame 0.3 s and 0.9 s after it was sent. The module
+ * answers each with CYOK; a repeat of the same level changes nothing. */
+static void repeat_stream_frame(unsigned long now)
+{
+    if (s_stream_frame[0] == 0 ||
+        now - s_stream_sent < (BT_STREAM_REPEAT_MS << s_stream_repeats))
+        return;
+    s_stream_sent = now;
+    if (s_stream_repeats++ < 2 && s_bt.state == BT_STATE_CONNECTED)
+        (void)bt_hw_write(s_stream_frame, sizeof s_stream_frame);
+    else
+        s_stream_frame[0] = 0;
 }
 
 static void save_devices(void)
@@ -220,15 +248,20 @@ static void handle_remote(unsigned long now)
             (void)player_prev();
         log_printf("bt: remote prev");
         s_ignore_remote_until = now + BT_REMOTE_GUARD_MS;
-    } else if (pauses != s_remote_pauses) {
-        if (player_pause != 0)
-            (void)player_pause();
-        log_printf("bt: remote pause");
-        s_ignore_remote_until = now + BT_REMOTE_GUARD_MS;
-    } else if (plays != s_remote_plays) {
-        if (player_play != 0)
-            (void)player_play();
-        log_printf("bt: remote play");
+    } else if (pauses != s_remote_pauses || plays != s_remote_plays) {
+        /* Play and pause both toggle the player. Some devices keep their
+         * own idea of the state: the Soundcore Mini's first press reports
+         * "play" while the music plays, then mutes itself; taken at its
+         * word the player would stay one step behind it. */
+        if (player_playing()) {
+            if (player_pause != 0)
+                (void)player_pause();
+            log_printf("bt: remote pause");
+        } else {
+            if (player_play != 0)
+                (void)player_play();
+            log_printf("bt: remote play");
+        }
         s_ignore_remote_until = now + BT_REMOTE_GUARD_MS;
     }
     s_remote_plays = s_bt.remote_plays;
@@ -288,6 +321,7 @@ void bt_link_service(unsigned long now)
 {
     int n;
 
+    s_now = now;
     if (!s_init || !s_on)
         return;
     if (!bt_hw_powered()) {
@@ -345,6 +379,7 @@ void bt_link_service(unsigned long now)
             s_ignore_remote_until = now + BT_REMOTE_GUARD_MS;
         }
     }
+    repeat_stream_frame(now);
     bt_hw_route(s_bt.state == BT_STATE_CONNECTED && s_bt.streaming);
 
     handle_remote(now);

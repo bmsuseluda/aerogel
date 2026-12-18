@@ -1,11 +1,14 @@
 #!/bin/bash
-# Assemble the release zip (Windows + macOS installers) after ap30/tools/build.sh:
+# Assemble the release zip (Windows, macOS and Linux installers) after ap30/tools/build.sh:
 #
 #   dist/aerogel-ap30-<version>/
 #     Install-Aerogel.cmd  Install-Aerogel.ps1   installer (Windows)
 #     install-aerogel.py  Install-Aerogel.command installer (macOS)
 #     build-rkdeveloptool-mac.sh  patch-rkdeveloptool-echo-mini.sh
 #                                                 one-time USB tool build (macOS)
+#     Install-Aerogel.sh  build-rkdeveloptool-linux.sh  70-aerogel-ap30.rules
+#                                                 installer launcher, USB tool
+#                                                 build and udev rule (Linux)
 #     aerogel_ap30.bin  aerogel_ap30.bin.sha256  Aerogel module 0 (GPL-3.0)
 #     rkdeveloptool/                              patched rkdeveloptool (GPL-2.0) + DLLs
 #     sd/.rechord/FONT12.BIN  FONT12-OFL.txt      SD card files
@@ -36,7 +39,12 @@ cp "$ROOT/ap30/installer/Install-Aerogel.cmd" "$ROOT/ap30/installer/Install-Aero
 # build (rkdeveloptool/ then gets the Mac binary next to the Windows one).
 cp "$ROOT/ap30/installer/install-aerogel.py" "$ROOT/ap30/installer/Install-Aerogel.command" \
    "$ROOT/ap30/installer/build-rkdeveloptool-mac.sh" "$ROOT/tools/patch-rkdeveloptool-echo-mini.sh" "$D/"
-chmod +x "$D/install-aerogel.py" "$D/Install-Aerogel.command" "$D/build-rkdeveloptool-mac.sh"
+# Linux: the same Python installer, a terminal launcher, the one-time USB tool
+# build and the udev rule it installs.
+cp "$ROOT/ap30/installer/Install-Aerogel.sh" "$ROOT/ap30/installer/build-rkdeveloptool-linux.sh" \
+   "$ROOT/ap30/installer/70-aerogel-ap30.rules" "$D/"
+chmod +x "$D/install-aerogel.py" "$D/Install-Aerogel.command" "$D/build-rkdeveloptool-mac.sh" \
+   "$D/Install-Aerogel.sh" "$D/build-rkdeveloptool-linux.sh" "$D/patch-rkdeveloptool-echo-mini.sh"
 cp "$ROOT/build/ap30/aerogel_ap30.bin" "$ROOT/build/ap30/aerogel_ap30.bin.sha256" "$D/"
 cp "$RKDEV_DIR"/rkdeveloptool.exe "$RKDEV_DIR"/*.dll "$D/rkdeveloptool/"
 cp "$ROOT/ap30/installer/RKDEVELOPTOOL.txt" "$D/rkdeveloptool/README.txt"

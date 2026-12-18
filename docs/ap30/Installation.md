@@ -11,12 +11,12 @@ This takes about 10 minutes the first time and 2 minutes after that.
 
 | | |
 |---|---|
-| PC | Windows 10 or 11, 64-bit, or a Mac (see [macOS](#macos)). For Linux, see [Building → manual install](Building.md#manual-install-linux--macos--advanced) |
+| PC | Windows 10 or 11, 64-bit, a Mac (see [macOS](#macos)) or a Linux PC (see [Linux](#linux)) |
 | Cable | A USB-C **data** cable. Charge-only cables do not work |
 | Player | A Hidizs AP30 running stock firmware **v1.7.8** or **v1.8.3**, or any Aerogel build |
 | Stock file | The official Hidizs update file for that version: `HIFIYF18.IMG` (v1.7.8) or `HIFIYF23.IMG` (v1.8.3) |
 | SD card | microSD formatted FAT32 or exFAT, see [SD card](SD-Card.md) |
-| Driver | Windows: WinUSB for the recovery device, installed once with [Zadig](https://zadig.akeo.ie). Mac: none |
+| Driver | Windows: WinUSB for the recovery device, installed once with [Zadig](https://zadig.akeo.ie). Mac: none. Linux: a udev rule, installed by the USB tool build |
 
 ### Why the installer needs the stock file
 
@@ -182,6 +182,43 @@ python3 install-aerogel.py backup           # backup only
 python3 install-aerogel.py sdcard [--sd /Volumes/AP30]
 python3 install-aerogel.py image --out out  # build image_sectors.bin, no player needed
 ```
+
+## Linux
+
+Linux uses the same Python installer as the Mac (same checks, backup, image
+and SD card step), started from a terminal with `Install-Aerogel.sh`, in the
+release zip and in `ap30/installer/`. Tested builds: Ubuntu 24.04 and
+Fedora 41; any distribution with apt, dnf, pacman or zypper should work.
+
+1. **One time: build the USB tool.** The installer needs the *patched*
+   rkdeveloptool (see [Building → rkdeveloptool](Building.md#rkdeveloptool));
+   upstream's, and your distribution's `rkdeveloptool` package, can wedge
+   the player. `Install-Aerogel.sh` runs the build by itself the first time,
+   or run it yourself:
+
+   ```sh
+   bash build-rkdeveloptool-linux.sh            # --no-deps, --no-udev: see --help
+   ```
+
+   It installs git, a C++ compiler, the autotools and libusb with your
+   package manager (through `sudo`, only if they are missing), downloads
+   rkdeveloptool, applies the patch and puts the program in
+   `rkdeveloptool/rkdeveloptool` next to the installer. It then installs
+   `/etc/udev/rules.d/70-aerogel-ap30.rules`, which lets the logged-in user
+   open the player in recovery mode (USB ID `2207:262d` only) without root.
+2. **Start the installer:** `./Install-Aerogel.sh` (or
+   `python3 install-aerogel.py`). Choose **1. Install or update Aerogel**.
+3. Follow steps 3, 5, 6 and 7 above. Linux needs no driver (step 4): keep
+   holding RIGHT until the installer says *Player found*. If the player is
+   connected but the user may not open it (no udev rule, or no
+   systemd-logind), the installer says so and what to do; running it with
+   `sudo ./Install-Aerogel.sh` also works.
+4. The SD card step lists the mounted removable drives (`lsblk`); the card
+   must be FAT32 (vfat) or exFAT. If your desktop does not mount it by
+   itself, open it in the file manager or run `udisksctl mount -b /dev/sdX1`.
+
+The command line is the same as on the Mac (above), with
+`--sd /media/$USER/<card>` for the card.
 
 ## Updating Aerogel
 

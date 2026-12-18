@@ -1,5 +1,49 @@
 # Aerogel changelog
 
+## v1.7.0, 2026-12-18
+
+Update with the installer: **1. Install or update Aerogel**, then let it
+finish **Set up the SD card** (it copies the new `aerogel.apx`; the old one
+is refused by this firmware). No index rebuild is needed.
+
+### New
+
+- **Installer for Linux** (`Install-Aerogel.sh` / `install-aerogel.py`):
+  the same steps, checks and backups as the Windows and Mac installers, no
+  driver needed. The USB tool is built once with
+  `build-rkdeveloptool-linux.sh` (`Install-Aerogel.sh` runs it the first
+  time; it installs the build tools with apt, dnf, pacman or zypper and a
+  udev rule, so no root is needed). See
+  [Installation → Linux](docs/ap30/Installation.md#linux).
+
+### Fixed
+
+- **Bluetooth: sound right after connecting.** Starting playback on a fresh
+  link sometimes stayed silent until you paused and played again. The
+  player now sends each stream on/off command twice more, 0.3 s and 0.9 s
+  later, so one the module drops no longer leaves the link quiet.
+- **Bluetooth: the headphones' play/pause button.** The first press was
+  taken the wrong way round, so the player ran one step behind the
+  headphones: a pause silenced the headphones while the player kept going,
+  and the next resume stayed silent. The AP30's module reports play and
+  pause with the opposite letters from the module this code came from; the
+  player now reads them correctly. The button now simply toggles:
+  each press pauses the player if it plays and resumes it if it is paused,
+  whatever the device says.
+- **Bluetooth: a button press could be lost, or a junk device appear.** The
+  module sometimes breaks off a status reply, sends other replies, then the
+  whole status reply again. The player read the replies in between as a
+  device name: the press in them was lost, a nameless device such as
+  `OKCQO20v` could join the device list, and the volume could switch to
+  that device's. Such a broken reply is now dropped and the replies inside
+  it are read.
+
+### Limitations
+
+- **Bluetooth headphones do not pause when you take them off** (on-ear
+  detection). The headphones never report it to the player; the stock
+  firmware does not support it either.
+
 ## v1.6.0, 2026-12-18
 
 Update with the installer: **1. Install or update Aerogel**, then let it

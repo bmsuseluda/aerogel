@@ -71,6 +71,24 @@ Rules that mattered on hardware (EchoPod field notes):
   `CT00` after 30 s.
 - A scan retries `CS00` after 4 s and ends with `CP00` after 30 s.
 - Answer every new link with `CY0 00` before `CY0 1E`.
+- Send every `CY0` frame twice more, 0.3 s and 0.9 s later (AP30: the first
+  stream-on after a link got no `CYOK` and the link stayed silent).
+
+AP30 module (reports `CV13`, "v3"; see `docs/ap30/Hardware.md`):
+- No `C 86`/`C 87` notices: with them a resume stayed silent (device test);
+  `CY0 00`/`CY0 14` alone start and stop the stream.
+- The play/pause reports are swapped: `CPOK` = the headphones ask to play,
+  `CCOK` = they paused. Replies come with `OK`, and `CY0` is answered with
+  `CKKK` + `CYOK`.
+- Headphone on-ear detection is not reported (it did not work with the
+  original firmware either).
+- The module can break a status reply off and send it again whole, with
+  other replies in between (`CQO20`, `CCOKCYOKCYOK`, `CQO20…`). A `CQ` frame
+  with another reply's start in its payload is dropped and the bytes after
+  the cut are parsed on their own (`embedded_reply()` in `bt_proto.c`).
+- Headphone/speaker play and pause both toggle the player (`handle_remote()`
+  in `bt_link.c`): the Soundcore Mini's first press reports `CPOK` (play)
+  while the music plays, and mutes itself.
 - A `CP`/`CC` right after `CLOK` also means the link came up.
 - Power the module, wait up to 5 s for `CV`; no reply = module fault (off).
 

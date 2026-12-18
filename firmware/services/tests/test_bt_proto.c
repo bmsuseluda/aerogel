@@ -18,6 +18,15 @@
 #define TEST_LEVEL      0x1E
 #endif
 
+/* The module's headphone play/pause reports: the AP30's module swaps them. */
+#ifdef BOARD_AP30
+#define TEST_PLAY_REPORT  "CP"
+#define TEST_PAUSE_REPORT "CC"
+#else
+#define TEST_PLAY_REPORT  "CC"
+#define TEST_PAUSE_REPORT "CP"
+#endif
+
 static int s_failures;
 
 #define TEST(name) printf("== %s ==\n", name)
@@ -163,6 +172,19 @@ static void test_connect_and_stream(void)
     /* A new link is answered exactly once. */
     CHECK_EQI(bt_proto_poll(&bt, 6030, &frame), 0, "new-link answer once");
 
+#ifdef BOARD_AP30
+    /* The AP30's module takes no play/pause notices: CY0 goes out at once,
+     * whatever the module last reported. */
+    bt.play_state = 1;                 /* paused */
+    CHECK_EQI(bt_proto_set_stream(&bt, 1, 6100, &frame), 1, "stream on");
+    CHECK(frame.bytes[1] == 'Y' && frame.bytes[3] == TEST_LEVEL,
+          "CY0 level, no play notice");
+    bt.play_state = 2;                 /* playing */
+    CHECK_EQI(bt_proto_set_stream(&bt, 0, 6300, &frame), 1, "stream off");
+    CHECK(frame.bytes[1] == 'Y' && frame.bytes[3] == 0,
+          "CY0 00, no pause notice");
+    CHECK_EQI(bt_proto_poll(&bt, 6401, &frame), 0, "nothing follows");
+#else
     /* Stream on from a paused module: notice first, stream after 100 ms. */
     bt.play_state = 1;                 /* paused */
     CHECK_EQI(bt_proto_set_stream(&bt, 1, 6100, &frame), 1, "stream on");
@@ -177,9 +199,13 @@ static void test_connect_and_stream(void)
     bt_proto_poll(&bt, 6401, &frame);
     CHECK(frame.bytes[1] == 'Y' && frame.bytes[3] == 0, "CY0 00 after delay");
 
+#endif
+
     /* Headphone buttons and a dropped link. */
-    poll_text("CC", 6500);
+    poll_text(TEST_PLAY_REPORT, 6500);
     CHECK_EQI(bt.remote_plays, 1, "play button counted");
+    poll_text(TEST_PAUSE_REPORT, 6505);
+    CHECK_EQI(bt.remote_pauses, 1, "pause button counted");
     poll_text("CA", 6510);
     poll_text("CB", 6520);
     CHECK_EQI(bt.remote_prevs, 1, "previous counted");
@@ -223,6 +249,35 @@ static void test_query_periods(void)
     CHECK_EQI(bt_proto_poll(&bt, 10000, &frame), 0, "poll paused after CP");
     CHECK_EQI(bt_proto_poll(&bt, 3202 + 50001, &frame), 1,
               "poll resumes after 50 s");
+}
+
+/* The module broke a status reply off, sent other replies, then the whole
+ * status reply again (AP30 log: "CQO20", "CCOKCYOKCYOK", "CQO20..."). The
+ * replies in between must be read, and must not become a device. */
+static void test_broken_status_reply(void)
+{
+    static const char addr[] = "\x10\x20\x30\x40\x50\x60";
+    char text[96];
+
+    TEST("bt_proto: a status reply broken off by other replies");
+
+    reset_at(0);
+    poll_text("CV1", 10);
+    bt_proto_scan(&bt, 20, &frame);
+    poll_text("CS10\x10\x20\x30\x40\x50\x60" "Buds", 30);
+    poll_text("CSEN", 40);
+    bt_proto_connect(&bt, 0, 50, &frame);
+    poll_text("CLOK", 60);
+    sprintf(text, "CQO10%sBuds", addr);
+    poll_text(text, 70);
+    CHECK_EQI(bt.state, BT_STATE_CONNECTED, "connected");
+
+    sprintf(text, "CQO10" TEST_PAUSE_REPORT "OKCYOKCYOKCQO10%sBuds", addr);
+    poll_text(text, 4000);
+    CHECK_EQI(bt.count, 1, "no device made from the broken reply");
+    CHECK_EQI(bt.connected, 0, "still connected to Buds");
+    CHECK_EQI(bt.state, BT_STATE_CONNECTED, "link kept");
+    CHECK_EQI(bt.remote_pauses, 1, "the pause inside it is counted");
 }
 
 static void test_saved_mask(void)
@@ -315,6 +370,7 @@ int main(void)
     test_car_scan();
     test_connect_and_stream();
     test_query_periods();
+    test_broken_status_reply();
     test_saved_mask();
     if (s_failures == 0) {
         printf("test_bt_proto: OK\n");

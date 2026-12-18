@@ -41,6 +41,20 @@ QUICK START (macOS)
 4. The SD card step works as on Windows (the card shows up in Finder).
 
 
+QUICK START (Linux)
+-------------------
+1. Get the stock firmware file as in step 1 above.
+2. Open a terminal in this folder and run
+      ./Install-Aerogel.sh
+   The first time it builds the USB tool (build-rkdeveloptool-linux.sh:
+   installs git, a compiler and libusb with apt, dnf, pacman or zypper, and
+   a udev rule so no root is needed; it asks for your password once).
+3. Choose 1. Install or update Aerogel. No driver is needed; keep holding
+   RIGHT until the installer says "Player found".
+4. The SD card step lists the mounted removable drives (open the card in
+   your file manager first if it is not mounted by itself).
+
+
 SD CARD
 -------
 microSD formatted FAT32 or exFAT (NTFS is not supported), one partition,
@@ -71,9 +85,12 @@ FILES
 -----
 Install-Aerogel.cmd / .ps1   the installer (Windows)
 Install-Aerogel.command,
-install-aerogel.py           the installer (macOS)
+install-aerogel.py           the installer (macOS, Linux)
+Install-Aerogel.sh           starts the installer (Linux)
 build-rkdeveloptool-mac.sh,
-patch-rkdeveloptool-echo-mini.sh  builds the USB tool on a Mac (one time)
+build-rkdeveloptool-linux.sh,
+patch-rkdeveloptool-echo-mini.sh  builds the USB tool on a Mac / Linux (one time)
+70-aerogel-ap30.rules        udev rule: USB access without root (Linux)
 aerogel_ap30.bin             Aerogel (GPL-3.0; source at the project page)
 rkdeveloptool\               USB recovery tool (GPL-2.0), see its README.txt
 sd\.rechord\                 files for the SD card (font: SIL OFL 1.1)

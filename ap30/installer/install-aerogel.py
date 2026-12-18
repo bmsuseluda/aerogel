@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
-Aerogel installer for the Hidizs AP30 (macOS; also runs on Linux).
+Aerogel installer for the Hidizs AP30 (macOS and Linux).
 
-The macOS counterpart of Install-Aerogel.ps1: the same actions, the same image
-and the same safety rules, in plain Python 3 (standard library only, the
-python3 that comes with the Xcode command line tools is enough).
+The macOS / Linux counterpart of Install-Aerogel.ps1: the same actions, the
+same image and the same safety rules, in plain Python 3 (standard library
+only, the python3 that comes with the Xcode command line tools or with any
+Linux distribution is enough).
 
 Installs, updates or removes Aerogel on a Hidizs AP30 over USB, using the
 player's Rockchip recovery ("maskrom") mode and the patched rkdeveloptool
 (rkdeveloptool/rkdeveloptool next to this script; build-rkdeveloptool-mac.sh
-builds it).
+or build-rkdeveloptool-linux.sh builds it).
 
 Aerogel is distributed WITHOUT any Hidizs code. The installer builds the flash
 image on your computer from YOUR copy of the official firmware file
@@ -31,7 +32,7 @@ Usage:
   ./install-aerogel.py                      menu
   ./install-aerogel.py install
   ./install-aerogel.py restore              back to stock firmware
-  ./install-aerogel.py sdcard [--sd /Volumes/AP30]
+  ./install-aerogel.py sdcard [--sd /Volumes/AP30 | /media/$USER/AP30]
   ./install-aerogel.py image --out out      build only, no player
   ./install-aerogel.py --help
 """
@@ -81,6 +82,9 @@ TOOL = os.path.join(HERE, "rkdeveloptool", "rkdeveloptool")
 WORK = os.path.join(HERE, "work")
 BACKUPS = os.path.join(HERE, "backups")
 IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+USB_ID = ("2207", "262d")    # the player in maskrom (Rockusb) mode
+UDEV_RULE = "/etc/udev/rules.d/70-aerogel-ap30.rules"
 
 ARGS = None                  # parsed command line
 
@@ -143,13 +147,24 @@ def u32(b, o):
 
 # ---- inputs -----------------------------------------------------------------
 def choose_file_dialog(prompt):
-    """macOS file picker (AppleScript); None when cancelled or unavailable."""
-    if not IS_MAC:
+    """File picker: AppleScript on macOS, zenity or kdialog on a Linux desktop.
+    None when cancelled or unavailable."""
+    if IS_MAC:
+        script = 'POSIX path of (choose file with prompt "%s")' % prompt.replace('"', "'")
+        cmd = ["osascript", "-e", script]
+    elif IS_LINUX and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        start = os.path.join(os.path.expanduser("~"), "Downloads", "")
+        if shutil.which("zenity"):
+            cmd = ["zenity", "--file-selection", "--title", prompt,
+                   "--filename", start, "--file-filter", "*.IMG *.img"]
+        elif shutil.which("kdialog"):
+            cmd = ["kdialog", "--title", prompt, "--getopenfilename", start, "*.IMG *.img"]
+        else:
+            return None
+    else:
         return None
-    script = 'POSIX path of (choose file with prompt "%s")' % prompt.replace('"', "'")
     try:
-        r = subprocess.run(["osascript", "-e", script], capture_output=True,
-                           text=True, timeout=600)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     except (OSError, subprocess.TimeoutExpired):
         return None
     p = r.stdout.strip()
@@ -337,9 +352,14 @@ def test_tool():
     if os.access(TOOL, os.X_OK):
         return
     msg = "rkdeveloptool is missing (%s)." % TOOL
-    builder = os.path.join(HERE, "build-rkdeveloptool-mac.sh")
-    if IS_MAC and os.path.isfile(builder):
-        msg += " Build it once with: bash \"%s\" (needs Homebrew)." % builder
+    if IS_MAC:
+        builder, needs = "build-rkdeveloptool-mac.sh", " (needs Homebrew)"
+    elif IS_LINUX:
+        builder, needs = "build-rkdeveloptool-linux.sh", ""
+    else:
+        builder = None
+    if builder and os.path.isfile(os.path.join(HERE, builder)):
+        msg += " Build it once with: bash \"%s\"%s." % (os.path.join(HERE, builder), needs)
     fail(msg)
 
 
@@ -360,6 +380,39 @@ def usb_state():
     return "absent"
 
 
+def usb_seen_by_kernel():
+    """Linux: True when the player in maskrom mode is on the bus (sysfs),
+    whether or not this user may open it. None when unknown."""
+    if not IS_LINUX or not os.path.isdir("/sys/bus/usb/devices"):
+        return None
+    for d in glob.glob("/sys/bus/usb/devices/*"):
+        try:
+            with open(os.path.join(d, "idVendor")) as f:
+                vid = f.read().strip().lower()
+            with open(os.path.join(d, "idProduct")) as f:
+                pid = f.read().strip().lower()
+        except OSError:
+            continue
+        if (vid, pid) == USB_ID:
+            return True
+    return False
+
+
+def show_usb_permission_help():
+    say()
+    warn("The player is connected in recovery mode, but this user may not open it.")
+    if not os.path.exists(UDEV_RULE):
+        say("Install the udev rule once (asks for your password), then unplug the player")
+        say("and enter recovery mode again:")
+        say("  sudo install -m 0644 \"%s\" %s" % (os.path.join(HERE, os.path.basename(UDEV_RULE)), UDEV_RULE))
+        say("  sudo udevadm control --reload-rules")
+    else:
+        say("The udev rule is installed: unplug the player and enter recovery mode again.")
+        say("If that does not help (no systemd-logind), add yourself to the plugdev group")
+        say("and log in again, or run the installer with sudo.")
+    say("Or run the installer as root: sudo ./Install-Aerogel.sh")
+
+
 def show_maskrom_help():
     say()
     say("Put the AP30 in recovery (maskrom) mode:")
@@ -367,8 +420,12 @@ def show_maskrom_help():
     say("  2. Hold D-pad RIGHT and POWER together. After about 5 seconds the player")
     say("     switches off (screen goes dark).")
     say("  3. Release POWER only. Keep holding RIGHT until this window says")
-    say("     'Player found', then release RIGHT. (A Mac plays no connect sound.)")
-    say("  The screen stays dark; that is normal. No driver is needed on a Mac.")
+    if IS_MAC:
+        say("     'Player found', then release RIGHT. (A Mac plays no connect sound.)")
+        say("  The screen stays dark; that is normal. No driver is needed on a Mac.")
+    else:
+        say("     'Player found', then release RIGHT.")
+        say("  The screen stays dark; that is normal. No driver is needed on Linux.")
     say("  Plug the player in directly: USB hubs and some adapters can drop it.")
 
 
@@ -377,12 +434,21 @@ def wait_player():
     step("Looking for the player")
     deadline = time.time() + 300
     shown = False
+    perm_shown = False
     while usb_state() != "ready":
         if not shown:
             show_maskrom_help()
             say()
             say("Waiting for the player... (Ctrl+C to cancel)")
             shown = True
+        if not perm_shown and os.geteuid() != 0 and usb_seen_by_kernel():
+            time.sleep(2)            # udev may still be applying the rule
+            if usb_state() == "ready":
+                break
+            show_usb_permission_help()
+            say()
+            say("Still waiting for the player... (Ctrl+C to cancel)")
+            perm_shown = True
         if time.time() > deadline:
             fail("no player in maskrom mode after 5 minutes")
         time.sleep(2)
@@ -497,7 +563,8 @@ def offer_sdcard():
     say("  2. Plug it in and choose 'USB storage' on the player")
     say("     (or put its microSD card in a card reader).")
     while True:
-        ask("Press Enter when the card shows up in Finder: ")
+        ask("Press Enter when the card shows up in %s: "
+            % ("Finder" if IS_MAC else "your file manager"))
         ok = False
         try:
             ok = do_sdcard()
@@ -644,9 +711,70 @@ def volume_info(mount):
         return {}
 
 
+LINUX_FS = {"vfat": "msdos", "msdos": "msdos", "exfat": "exfat"}
+
+
+def _lsblk(*args):
+    """lsblk -P rows as dicts ([] when lsblk is missing or fails)."""
+    try:
+        r = subprocess.run(["lsblk", "-P", "-b"] + list(args), capture_output=True,
+                           text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if r.returncode != 0:
+        return []
+    rows = []
+    for line in r.stdout.splitlines():
+        row, rest = {}, line.strip()
+        while rest:
+            key, _, rest = rest.partition('="')
+            val, _, rest = rest.partition('"')
+            row[key.strip()] = val.replace("\\x20", " ")
+            rest = rest.strip()
+        rows.append(row)
+    return rows
+
+
+def _linux_info(row):
+    """An lsblk row in the shape of diskutil's info (the keys used here)."""
+    fs = (row.get("FSTYPE") or "").lower()
+    removable = row.get("RM") == "1" or row.get("HOTPLUG") == "1"
+    return {"FilesystemType": LINUX_FS.get(fs, fs),
+            "Internal": not removable, "RemovableMedia": removable,
+            "Ejectable": removable, "TotalSize": int(row.get("SIZE") or 0),
+            "Device": "/dev/" + row.get("NAME", "")}
+
+
+LSBLK_COLS = "NAME,MOUNTPOINT,FSTYPE,RM,HOTPLUG,SIZE"
+
+
+def linux_volume_info(mount):
+    """lsblk's view of the block device mounted at (or holding) mount."""
+    try:
+        r = subprocess.run(["findmnt", "-n", "-o", "SOURCE", "--target", mount],
+                           capture_output=True, text=True, timeout=30)
+        src = r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        src = ""
+    if not src.startswith("/dev/"):
+        return {}
+    rows = _lsblk("-o", LSBLK_COLS, src)
+    return _linux_info(rows[0]) if rows else {}
+
+
 def removable_volumes():
-    """[(mount, info)] for external / removable volumes under /Volumes."""
+    """[(mount, info)] for external / removable volumes: under /Volumes on
+    macOS, every mounted removable partition (lsblk) on Linux."""
     out = []
+    if IS_LINUX:
+        for row in _lsblk("-o", LSBLK_COLS):
+            m = row.get("MOUNTPOINT")
+            if not m or m == "[SWAP]":
+                continue
+            info = _linux_info(row)
+            if info["RemovableMedia"] or m.startswith(("/media/", "/run/media/")):
+                out.append((m, info))
+        return sorted(out, key=lambda v: v[0])
     for m in sorted(glob.glob("/Volumes/*")):
         if not os.path.ismount(m):
             continue
@@ -667,13 +795,16 @@ def do_sdcard():
     sources = sd_sources()
     mount = ARGS.sd
     if not mount:
-        if not IS_MAC:
+        if not (IS_MAC or IS_LINUX):
             fail("give the card's mount point with --sd /path/to/card")
         vols = removable_volumes()
         if not vols:
             warn("No removable drive found.")
             say("Insert the microSD card in a card reader, or switch on the player with Aerogel,")
             say("plug it in and choose 'USB storage'. Then run this option again.")
+            if IS_LINUX:
+                say("If the card is not mounted by itself, open it in your file manager, or run")
+                say("  udisksctl mount -b /dev/sdX1    (lsblk shows the right name)")
             return False
         say("Removable drives:")
         for i, (m, info) in enumerate(vols):
@@ -688,8 +819,8 @@ def do_sdcard():
     mount = os.path.abspath(mount)
     if not os.path.isdir(mount):
         fail("%s not found" % mount)
-    if IS_MAC:
-        info = volume_info(mount)
+    if IS_MAC or IS_LINUX:
+        info = volume_info(mount) if IS_MAC else linux_volume_info(mount)
         fs = (info.get("FilesystemType") or "").lower()
         if fs not in ("msdos", "exfat"):
             fail("%s is formatted %s. Aerogel reads FAT32 and exFAT only. Back up the card and "
@@ -720,10 +851,12 @@ def do_sdcard():
         marker = os.path.join(mount, ".metadata_never_index")
         if not os.path.exists(marker):
             open(marker, "w").close()
+    if IS_MAC or IS_LINUX:
         subprocess.run(["sync"])
     good("SD card ready. Put your music anywhere on the card (Music/ is a good place),")
     good("M3U playlists in Playlists/ and Game Boy games in Games/.")
-    good("Eject the card in Finder (or unplug the player after ejecting): the library updates by itself.")
+    good("Eject the card in %s (or unplug the player after ejecting): the library updates by itself."
+         % ("Finder" if IS_MAC else "your file manager"))
     return True
 
 
@@ -784,7 +917,8 @@ def main(argv=None):
     ap.add_argument("action", nargs="?", default="menu", choices=sorted(ACTIONS))
     ap.add_argument("--stock", help="path to HIFIYF18.IMG / HIFIYF23.IMG (searched for if omitted)")
     ap.add_argument("--bin", help="path to aerogel_ap30.bin (default: next to this script)")
-    ap.add_argument("--sd", help="the SD card's mount point, e.g. /Volumes/AP30 (sdcard action)")
+    ap.add_argument("--sd", help="the SD card's mount point, e.g. /Volumes/AP30 or "
+                    "/media/$USER/AP30 (sdcard action)")
     ap.add_argument("--backup", help="firmware backup to write back (restore-backup action)")
     ap.add_argument("--out", help="output folder (image action)")
     ap.add_argument("--yes", action="store_true", help="do not ask for confirmation")

@@ -1,0 +1,6 @@
+# Aerogel installer: let the logged-in user talk to a Hidizs AP30 in its
+# Rockchip recovery (maskrom / Rockusb) mode without root.
+# Installed by build-rkdeveloptool-linux.sh as /etc/udev/rules.d/70-aerogel-ap30.rules.
+# Matches only USB ID 2207:262d. "uaccess" grants the user at the seat
+# (systemd-logind); the plugdev group covers systems without it.
+SUBSYSTEM=="usb", ATTR{idVendor}=="2207", ATTR{idProduct}=="262d", MODE="0660", GROUP="plugdev", TAG+="uaccess"
